@@ -275,6 +275,68 @@ async def test_deleted_file_is_hidden_and_erased(client, running, model, resourc
             pass
 
 
+async def test_a_chat_can_be_renamed_by_its_owner_only(client, running, model):
+    file = await upload(client, "handbook.txt", HANDBOOK.encode())
+    model.script = [say("ok")]
+    chat = (await ask(client, "?", file["id"]))[0]["data"]["conversation_id"]
+    url = f"/conversations/{chat}"
+    renamed = await client.patch(url, json={"title": "  Leave policy "}, headers=ALICE)
+    assert (renamed.status_code, renamed.json()["title"]) == (200, "Leave policy")
+    for title in ("   ", "x" * 81):
+        assert (await client.patch(url, json={"title": title}, headers=ALICE)).status_code == 422
+    assert (await client.patch(url, json={"title": "Mine"}, headers=BOB)).status_code == 404
+    chats = (await client.get("/conversations", headers=ALICE)).json()
+    assert [c["title"] for c in chats] == ["Leave policy"]
+
+
+async def test_a_deleted_chat_is_erased_for_its_owner_only(client, running, model, resources):
+    file = await upload(client, "handbook.txt", HANDBOOK.encode())
+    model.script = [say("one"), say("two")]
+    kept, gone = [
+        (await ask(client, q, file["id"]))[0]["data"]["conversation_id"] for q in ("Keep", "Drop")
+    ]
+    assert (await client.delete(f"/conversations/{gone}", headers=BOB)).status_code == 404
+    assert (await client.delete(f"/conversations/{gone}", headers=ALICE)).status_code == 204
+    assert (await client.delete(f"/conversations/{gone}", headers=ALICE)).status_code == 404
+    chats = (await client.get("/conversations", headers=ALICE)).json()
+    assert [c["id"] for c in chats] == [kept]
+    assert (await client.get(f"/files/{file['id']}", headers=ALICE)).status_code == 200
+    pool = resources.services.pool
+    assert await pool.fetchval("SELECT COUNT(*) FROM runs") == 1
+    assert await pool.fetchval("SELECT COUNT(*) FROM steps") == 1
+    assert await pool.fetchval("SELECT COUNT(*) FROM messages") == 2
+
+
+async def test_deleting_a_chat_stops_the_answer_being_written(client, running, model, resources):
+    file = await upload(client, "handbook.txt", HANDBOOK.encode())
+    writing, go_on = asyncio.Event(), asyncio.Event()
+
+    async def slow(messages, on_text):
+        writing.set()
+        await go_on.wait()
+        return say("Too late")
+
+    model.script = [slow, say("Still working")]
+    first = asyncio.create_task(ask(client, "?", file["id"]))
+    await writing.wait()
+    chat = (await client.get("/conversations", headers=ALICE)).json()[0]["id"]
+    assert (await client.delete(f"/conversations/{chat}", headers=ALICE)).status_code == 204
+    go_on.set()
+    assert "done" not in [e["type"] for e in await first]
+
+    pool = resources.services.pool
+    assert await pool.fetchval("SELECT COUNT(*) FROM runs") == 0
+    assert await pool.fetchval("SELECT COUNT(*) FROM jobs WHERE kind = 'run'") == 0
+    assert (await ask(client, "?", file["id"]))[-1]["data"]["answer"] == "Still working"
+
+
+async def test_a_job_whose_chat_is_gone_is_dropped(resources, worker):
+    pool = resources.services.pool
+    await pool.execute("INSERT INTO jobs (kind, ref_id) VALUES ('run', gen_random_uuid())")
+    await worker.process(await jobs.claim(pool, 10))
+    assert await pool.fetchval("SELECT status FROM jobs") == "done"
+
+
 async def test_hybrid_search_finds_thai_words(client, running, resources):
     file = await upload(client, "handbook.txt", ("filler line\n" * 300 + HANDBOOK).encode())
     alice = Identity(tenant_id="acme", user_id="alice")

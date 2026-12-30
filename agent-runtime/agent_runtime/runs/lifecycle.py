@@ -7,6 +7,7 @@
     cancel   waiting_for_user -> cancelled. A running run is only asked to stop
     expire   waiting_for_user -> expired
     finish   any of these -> completed, stopped_by_limit, failed, cancelled or expired
+    delete   any state -> gone, together with its chat
 
 A change and its events are saved in one transaction, by whoever holds the run's row lock.
 """
@@ -231,6 +232,31 @@ async def cancel(conn: asyncpg.Connection, run_id: UUID, principal: Principal) -
         await finish(conn, run_id, "cancelled", "cancelled")
     else:
         await conn.execute("UPDATE runs SET cancel_requested = true WHERE id = $1", run_id)
+
+
+async def delete_conversation(
+    conn: asyncpg.Connection, conversation_id: UUID, principal: Principal
+) -> None:
+    """Erase a chat with everything in it, also while a worker is answering."""
+    who = (principal.tenant_id, principal.user_id)
+    # Runs, then jobs, then the chat: the order the worker locks them in.
+    runs = await conn.fetch(
+        "SELECT id FROM runs WHERE conversation_id = $1 AND tenant_id = $2 AND user_id = $3 "
+        "ORDER BY id FOR UPDATE",
+        conversation_id,
+        *who,
+    )
+    # Without its job, a worker has lost its lease and stops before it saves anything more.
+    await conn.execute(
+        "DELETE FROM jobs WHERE kind = 'run' AND ref_id = ANY($1::uuid[])", [r["id"] for r in runs]
+    )
+    deleted = await conn.fetchval(
+        "DELETE FROM conversations WHERE id = $1 AND tenant_id = $2 AND user_id = $3 RETURNING 1",
+        conversation_id,
+        *who,
+    )
+    if not deleted:
+        raise NotFound("Conversation not found")
 
 
 async def expire_approvals(pool: asyncpg.Pool) -> None:
