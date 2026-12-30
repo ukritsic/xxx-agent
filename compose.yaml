@@ -22,6 +22,7 @@ x-runtime: &runtime
     OIDC_ISSUER: http://localhost:${IDENTITY_PORT:-8180}/realms/file-agent
     OIDC_JWKS_URL: http://identity:8080/realms/file-agent/protocol/openid-connect/certs
     SEARCH_URL: http://search:8100
+    REPORTS_URL: http://tools:9000/reports
     MCP_SERVERS: '{"files": "http://tools:9000/mcp"}'
     LITELLM_URL: http://litellm:4000
     LITELLM_KEY: ${LITELLM_MASTER_KEY:?copy .env.example to .env}
@@ -105,12 +106,14 @@ services:
       <<: *files
       FILES_KEY_ID: ${FILES_READER_KEY_ID:?see .env.example}
       FILES_KEY_SECRET: ${FILES_READER_KEY_SECRET:?see .env.example}
+      DATABASE_URL: postgresql://tools:${TOOLS_DB_PASSWORD}@runtime-db/tools
       INTERNAL_TOKEN_SECRET: ${INTERNAL_TOKEN_SECRET}
       SEARCH_URL: http://search:8100
       SANDBOX_URL: http://sandbox:8400
-    networks: [services, file-data, sandbox]
+    networks: [services, runtime-data, file-data, sandbox]
     depends_on:
       sandbox: { condition: service_healthy }
+      runtime-db: { condition: service_healthy }
       file-store: { condition: service_healthy }
       search: { condition: service_healthy }
     healthcheck:
@@ -187,13 +190,16 @@ services:
 
   # ---- Stores ----
 
+  # Two databases, each with its own login: runtime for the agent, tools for the tool server.
   runtime-db:
     image: postgres:17
     environment:
       POSTGRES_USER: runtime
       POSTGRES_PASSWORD: ${RUNTIME_DB_PASSWORD:?copy .env.example to .env}
+      TOOLS_DB_PASSWORD: ${TOOLS_DB_PASSWORD:?copy .env.example to .env}
     volumes:
       - runtime-db:/var/lib/postgresql/data
+      - ./tool-server/database/create.sql:/docker-entrypoint-initdb.d/create-tools.sql:ro
     networks: [runtime-data]
     healthcheck:
       <<: *healthcheck

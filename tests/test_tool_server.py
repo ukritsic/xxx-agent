@@ -11,7 +11,7 @@ from mcp import Client
 from agent_runtime.agent.gateway import _Bearer
 from shared import identity as identity_module
 from shared.identity import AllowedFile, Identity, sign
-from tests.conftest import ALICE, ALL_TOOLS, HANDBOOK, SECRET, upload
+from tests.conftest import ALICE, ALL_TOOLS, HANDBOOK, SECRET, run_sql, upload
 
 ROOT = Path(__file__).parent.parent
 
@@ -69,6 +69,29 @@ async def test_file_access_comes_from_the_token_and_not_the_arguments(
     # Even a token that wrongly lists the file finds nothing under another tenant.
     other = await call(identity(files=allowed, tenant_id="globex", user_id="bob"))
     assert '"passages": []' in other.content[0].text
+
+
+async def test_a_repeated_save_writes_one_report(tool_server_url, database_urls):
+    auth = _Bearer(sign(identity(), "files", SECRET))
+    replies = []
+    for _ in range(2):
+        async with Client(f"{tool_server_url}/mcp", auth=auth) as mcp:
+            replies.append(await mcp.call_tool("save_report", {"title": "t", "body": "b"}))
+    assert replies[0].content == replies[1].content
+    assert len(await run_sql(database_urls["tools"], "SELECT id FROM reports")) == 1
+
+
+async def test_the_tool_server_refuses_a_tool_the_user_may_not_use(tool_server_url):
+    """The runtime already hides it. This is the second check, at the tool itself."""
+    who = identity(tools=["files:search_document"])
+    async with Client(f"{tool_server_url}/mcp", auth=_Bearer(sign(who, "files", SECRET))) as mcp:
+        refused = await mcp.call_tool("save_report", {"title": "t", "body": "b"})
+    assert refused.structured_content["error_code"] == "NOT_ALLOWED"
+
+
+async def test_reports_need_a_token(tool_server_url):
+    async with httpx.AsyncClient() as client:
+        assert (await client.get(f"{tool_server_url}/reports")).status_code == 401
 
 
 def test_services_do_not_import_each_other():

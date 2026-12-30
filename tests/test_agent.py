@@ -86,7 +86,7 @@ print(bangkok["Amount (THB)"].sum(), len(bangkok), len(df))"""
 
 
 async def test_the_whole_flow_works_with_the_demo_model(settings, resources):
-    """No scripted model here: text and Excel, through the fake LiteLLM."""
+    """No scripted model here: text, Excel and saving, through the fake LiteLLM."""
     demo = replace(resources, model=build_model(settings))
     task = asyncio.create_task(Worker(demo).run_forever())
     transport = httpx.ASGITransport(create_app(demo))
@@ -94,14 +94,16 @@ async def test_the_whole_flow_works_with_the_demo_model(settings, resources):
         text = await upload(client, "handbook.txt", HANDBOOK.encode())
         sheet = await upload(client, "sales.xlsx", sales_xlsx())
 
-        async def answer(question, *files):
-            events = await ask(client, question, *files)
-            return events[-1]["data"]
+        async def answer(question, *files, conversation_id=None):
+            events = await ask(client, question, *files, conversation_id=conversation_id)
+            return events[-1]["data"], events[0]["data"]["conversation_id"]
 
-        done = await answer("What about annual leave after 3 years of service?", text["id"])
+        done, _ = await answer("What about annual leave after 3 years of service?", text["id"])
         assert "15 days" in done["answer"] and "handbook.txt, lines" in done["answer"]
-        done = await answer("Total amount for Bangkok?", sheet["id"])
+        done, chat = await answer("Total amount for Bangkok?", sheet["id"])
         assert "130000" in done["answer"] and 'sheet "Sales"' in done["answer"]
+        waiting, _ = await answer("Save it", conversation_id=chat)
+        assert "130000" in waiting["input"]["body"]
     task.cancel()
     await asyncio.gather(task, return_exceptions=True)
 
@@ -205,12 +207,61 @@ async def test_gateway_restart_resets_partial_text_and_retries(client, running, 
     assert (done["status"], done["stop_reason"]) == ("failed", "model_unavailable")
 
 
+async def pause_for_approval(client, model):
+    file = await upload(client, "handbook.txt", HANDBOOK.encode())
+    model.script = [use("save_report", title="Leave", body="15 days")]
+    events = await ask(client, "Save it", file["id"])
+    assert types(events) == ["run_started", "approval_required"]
+    run_id, request = events[0]["data"]["run_id"], events[-1]["data"]
+    assert request["input"] == {"title": "Leave", "body": "15 days"}
+    assert (await client.get("/reports", headers=ALICE)).json() == []
+    return run_id, f"/runs/{run_id}/approvals/{request['approval_id']}", events[-1]["id"]
+
+
 async def follow(client, run_id, after):
     headers = ALICE | {"Last-Event-ID": str(after)}
     return parse_sse((await client.get(f"/runs/{run_id}/events", headers=headers)).text)
 
 
-async def test_cancel_while_writing(client, running, model, resources):
+async def test_approved_tool_runs_once_and_the_run_continues(client, running, model):
+    run_id, url, last = await pause_for_approval(client, model)
+    model.script = [say("Saved.")]
+    other = await client.post(url, json={"approved": True}, headers=BOB)
+    assert other.status_code == 404
+    assert (await client.post(url, json={"approved": True}, headers=ALICE)).status_code == 202
+    assert (await client.post(url, json={"approved": True}, headers=ALICE)).status_code == 409
+
+    events = await follow(client, run_id, last)
+    assert types(events) == ["tool_started", "tool_finished", "token", "done"]
+    saved = (await client.get("/reports", headers=ALICE)).json()
+    assert [r["title"] for r in saved] == ["Leave"]
+    assert (await client.get("/reports", headers=BOB)).json() == []
+
+
+async def test_rejected_tool_never_runs(client, running, model):
+    run_id, url, last = await pause_for_approval(client, model)
+    model.script = [say("OK, not saved.")]
+    await client.post(url, json={"approved": False}, headers=ALICE)
+    events = await follow(client, run_id, last)
+    assert events[-1]["data"]["status"] == "completed"
+    assert model.last_tool_result()["content"].startswith("REJECTED_BY_USER")
+    assert (await client.get("/reports", headers=ALICE)).json() == []
+
+
+async def test_unanswered_approval_expires(client, running, model, resources, worker):
+    run_id, url, last = await pause_for_approval(client, model)
+    await resources.services.pool.execute("UPDATE approvals SET expires_at = now() - interval '1s'")
+    await worker.expire_once()
+    assert (await client.post(url, json={"approved": True}, headers=ALICE)).status_code == 409
+    events = await follow(client, run_id, last)
+    assert events[-1]["data"]["status"] == "expired"
+
+
+async def test_cancel_while_writing_and_while_waiting(client, running, model, resources):
+    run_id, _, last = await pause_for_approval(client, model)
+    await client.post(f"/runs/{run_id}/cancel", headers=ALICE)
+    assert (await follow(client, run_id, last))[-1]["data"]["status"] == "cancelled"
+
     file = await upload(client, "handbook.txt", HANDBOOK.encode())
 
     async def endless(_, on_text):
@@ -305,6 +356,14 @@ async def test_a_job_that_keeps_crashing_ends_with_an_error(client, resources, w
     await resources.services.pool.execute("UPDATE jobs SET attempts = 5 WHERE kind = 'run'")
     await worker.process(await jobs.claim(resources.services.pool, 10))
     assert (await stream)[-1]["data"]["status"] == "failed"
+
+
+async def test_only_one_run_at_a_time_per_conversation(client, running, model):
+    file = await upload(client, "handbook.txt", HANDBOOK.encode())
+    model.script = [use("save_report", title="a", body="b")]
+    events = await ask(client, "Save", file["id"])
+    body = {"question": "Again?", "conversation_id": events[0]["data"]["conversation_id"]}
+    assert (await client.post("/ask", json=body, headers=ALICE)).status_code == 409
 
 
 async def test_events_can_be_replayed_from_any_point(client, running, model):

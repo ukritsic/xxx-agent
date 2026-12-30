@@ -140,6 +140,18 @@ async def test_only_the_person_who_uploaded_a_file_can_delete_it(client, running
     assert (await client.get("/files", headers=CAROL)).json() == []
 
 
+async def test_approval_needs_the_tool_permission_at_that_moment(client, running, model):
+    file = await upload(client, "handbook.txt", HANDBOOK.encode())
+    model.script = [use("save_report", title="t", body="b"), say("Saved")]
+    events = await ask(client, "Save it", file["id"])
+    run_id = events[0]["data"]["run_id"]
+    url = f"/runs/{run_id}/approvals/{events[-1]['data']['approval_id']}"
+
+    revoked = READER
+    assert (await client.post(url, json={"approved": True}, headers=revoked)).status_code == 403
+    assert (await client.post(url, json={"approved": True}, headers=ALICE)).status_code == 202
+
+
 async def test_conversations_are_listed_for_their_owner_only(client, running, model):
     file = await upload(client, "handbook.txt", HANDBOOK.encode())
     model.script = [say("ok")]

@@ -15,8 +15,8 @@ agent-runtime api ──> runtime-db <── agent-runtime worker
         │   │                                  │     embeddings
         │   │                                  ▼
         │   └──────> sandbox *              Qdrant
-
-* given service, with a local stand-in
+        ▼
+  runtime-db (tools)               * given service, with a local stand-in
 ```
 
 | Folder | What it is |
@@ -30,7 +30,7 @@ agent-runtime api ──> runtime-db <── agent-runtime worker
 | `identity/` | OpenID provider setup: the demo users, and the login page in the web app's look |
 | `shared/` | What the Python services agree on: signed identity, search client, file storage, database setup |
 
-Each service has its own Dockerfile. Each one that stores data has its own store and sets it up when it starts. Setup: `migrations/` for PostgreSQL, `prepare()` in `search_service/index.py` for Qdrant, and `file-store/start.sh` for the uploaded files. Services never import each other's code.
+Each service has its own Dockerfile. Each one that stores data has its own store and sets it up when it starts. The agent and the tool server share one PostgreSQL server, `runtime-db`, but the tool server has its own database and login there, and cannot open the agent's. Setup: `migrations/` for PostgreSQL, `prepare()` in `search_service/index.py` for Qdrant, and `file-store/start.sh` for the uploaded files. Services never import each other's code.
 
 ## Run
 
@@ -87,7 +87,7 @@ docker compose up -d --force-recreate identity
 
 One assistant answers questions about documents and calculates from spreadsheets, only from files uploaded by the user or their colleagues in the same tenant. Without a file, it says what it is for and asks for one.
 
-There are files to try in `samples/`. Ask "What are the total sales for Bangkok?".
+There are files to try in `samples/`. Ask "What are the total sales for Bangkok?", then "Please save that" to see an approval.
 
 The API is described at http://localhost:8000/docs. Keycloak's admin console is at http://localhost:8180 (user `admin`). If a port is taken, change it in `.env`.
 
@@ -98,14 +98,14 @@ OpenID is used for authentication only. The access token proves who somebody is,
 | | Data | Tools |
 |---|---|---|
 | Table | `members`: email → `tenant_id` | `members`: email → `role`, then `role_tools`: role → tools, such as `files:run_python` |
-| Decides | Which files can be reached. Chats also need the user's ID | Which tools the agent may use for this user |
-| Checked by | API, tool server and search service, in every query | Runtime before each call, and the tool server again |
+| Decides | Which files can be reached. Chats and reports also need the user's ID | Which tools the agent may use for this user |
+| Checked by | API, tool server and search service, in every query | API when approving, runtime before each call, and the tool server again |
 
-Files are shared within a tenant: everyone in it can list, read and ask about them, but only the person who uploaded a file can delete it. Chats stay private to each user.
+Files are shared within a tenant: everyone in it can list, read and ask about them, but only the person who uploaded a file can delete it. Chats and reports stay private to each user.
 
 Only an admin can change an email in Keycloak. Otherwise a user could switch to an address of another tenant.
 
-The model never sees or supplies any of these. The runtime signs them into a two-minute token for each internal call. A run keeps the tool permissions the user had when they asked.
+The model never sees or supplies any of these. The runtime signs them into a two-minute token for each internal call. A run keeps the tool permissions the user had when they asked, but approving a tool checks their permissions again.
 
 ## Call the API without the web app
 

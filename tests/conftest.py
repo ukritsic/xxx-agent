@@ -42,6 +42,7 @@ ALL_TOOLS = [
     for t in (
         "search_document",
         "run_python",
+        "save_report",
     )
 ]
 SIGNING_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -169,6 +170,14 @@ async def serve(app):
     await task
 
 
+async def run_sql(url: str, sql: str) -> list[asyncpg.Record]:
+    conn = await asyncpg.connect(url)
+    try:
+        return await conn.fetch(sql)
+    finally:
+        await conn.close()
+
+
 @pytest.fixture(scope="session")
 async def jwks_url():
     """Stands in for the identity provider's public keys."""
@@ -248,14 +257,16 @@ async def search_url(qdrant_url, litellm_url):
 
 
 @pytest.fixture
-async def tool_server_url(search_url, sandbox_url, file_store):
+async def tool_server_url(database_urls, search_url, sandbox_url, file_store):
     settings = ToolSettings(
+        database_url=database_urls["tools"],
         internal_token_secret=SECRET,
         search_url=search_url,
         sandbox_url=sandbox_url,
         **file_store["reader"],
     )
     async with serve(create_tool_server(settings)) as url:
+        await run_sql(database_urls["tools"], "TRUNCATE reports")
         yield url
 
 
@@ -270,6 +281,7 @@ def settings(
         oidc_issuer=ISSUER,
         oidc_jwks_url=jwks_url,
         search_url=search_url,
+        reports_url=f"{tool_server_url}/reports",
         mcp_servers={"files": f"{tool_server_url}/mcp"},
         litellm_url=litellm_url,
         litellm_key=LITELLM_KEY,

@@ -3,12 +3,17 @@ from uuid import UUID
 
 from fastapi import APIRouter, Header
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 
 from agent_runtime.api.deps import PrincipalDep, ResourcesDep
 from agent_runtime.api.sse import stream_run
 from agent_runtime.runs import lifecycle
 
 router = APIRouter(tags=["runs"])
+
+
+class Decision(BaseModel):
+    approved: bool
 
 
 @router.get("/runs/{run_id}/events", response_class=StreamingResponse)
@@ -41,6 +46,22 @@ async def get_run(run_id: UUID, principal: PrincipalDep, resources: ResourcesDep
         "steps": [dict(s) for s in steps],
         "approvals": [dict(a) for a in approvals],
     }
+
+
+@router.post("/runs/{run_id}/approvals/{approval_id}", status_code=202)
+async def decide(
+    run_id: UUID,
+    approval_id: UUID,
+    body: Decision,
+    principal: PrincipalDep,
+    resources: ResourcesDep,
+) -> dict:
+    """Approve or reject a paused tool call. The run then continues in a worker."""
+    async with resources.services.pool.acquire() as conn, conn.transaction():
+        status = await lifecycle.decide(
+            conn, run_id, approval_id, body.approved, principal, resources.use_cases
+        )
+    return {"approval_id": approval_id, "status": status}
 
 
 @router.post("/runs/{run_id}/cancel", status_code=202)

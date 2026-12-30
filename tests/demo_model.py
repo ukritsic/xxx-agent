@@ -32,6 +32,9 @@ def reply(messages: list[dict[str, Any]], tools: list[str]) -> Block:
 def _first_step(content: str, history: list[dict[str, Any]], tools: list[str]) -> Block:
     listing, _, question = content.removeprefix("<files>\n").partition("\n</files>\n\n")
     files = json.loads(listing)
+    previous = next((m["content"] for m in reversed(history) if m["role"] == "assistant"), "")
+    if "save_report" in tools and previous and re.search(r"\bsave\b|บันทึก", question, re.I):
+        return _call("save_report", title="Saved answer", body=previous)
 
     sheets = [f for f in files if "run_python" in f["use_tools"]]
     documents = [f for f in files if "search_document" in f["use_tools"]]
@@ -48,6 +51,8 @@ def _first_step(content: str, history: list[dict[str, Any]], tools: list[str]) -
 def _after_tool(call: Block, result: str, tools: list[str]) -> Block:
     if re.match(r"[A-Z_]+: ", result):  # a failed tool starts with its error code
         return _text(f"I could not do that. {result}")
+    if call["name"] == "save_report":
+        return _text("The report is saved.")
     data = json.loads(result)
     if call["name"] == "run_python":
         return _text(f"{data['output'].strip()} (Source: {'; '.join(data['sources'])})")

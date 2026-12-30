@@ -19,6 +19,7 @@ class Settings(FileStoreSettings):
     oidc_audience: str = "agent-runtime"
 
     search_url: str
+    reports_url: str
     # Tool servers by name, as JSON. A new team adds an entry here and a use-case folder.
     mcp_servers: dict[str, str]
 
