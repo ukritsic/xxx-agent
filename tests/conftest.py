@@ -74,11 +74,13 @@ def signed_in(**claims: Any) -> dict[str, str]:
 ALICE = signed_in()
 BOB = signed_in(sub="bob", email="bob@globex.example")
 CAROL = signed_in(sub="carol", email="carol@acme.example")  # Alice's colleague
+ADMIN = signed_in(sub="dave", email="dave@acme.example")  # runs Alice's tenant
 READER = signed_in(email="carol@acme.example")  # Alice's ID with a role that may only search
 
 MEMBERS = [
     ("alice@acme.example", "acme", "analyst"),
     ("carol@acme.example", "acme", "reader"),
+    ("dave@acme.example", "acme", "admin"),
     ("bob@globex.example", "globex", "analyst"),
 ]
 
@@ -312,6 +314,7 @@ async def resources(settings, model):
     async with open_resources(settings, model) as opened:
         pool = opened.services.pool
         await pool.execute("TRUNCATE files, conversations, jobs, members CASCADE")
+        await pool.execute("DELETE FROM tools WHERE tool NOT LIKE 'files:%'")
         await pool.executemany("INSERT INTO members VALUES ($1, $2, $3)", MEMBERS)
         yield opened
 

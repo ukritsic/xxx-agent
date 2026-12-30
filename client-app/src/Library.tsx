@@ -54,7 +54,7 @@ export function FilesPage({ files, onUpload, onAsk, onDelete }: FilesProps) {
             ) : (
               <span className="quiet">{file.status}</span>
             )}
-            {file.mine && (
+            {file.can_delete && (
               <button aria-label={`Delete ${file.name}`} onClick={() => onDelete(file)}>
                 Delete
               </button>

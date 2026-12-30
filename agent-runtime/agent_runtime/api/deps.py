@@ -40,3 +40,12 @@ async def get_principal(
 
 
 PrincipalDep = Annotated[Principal, Depends(get_principal)]
+
+
+async def get_admin(principal: PrincipalDep) -> Principal:
+    if not principal.is_admin:
+        raise HTTPException(403, "Only an admin can do this")
+    return principal
+
+
+AdminDep = Annotated[Principal, Depends(get_admin)]
