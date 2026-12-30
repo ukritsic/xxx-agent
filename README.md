@@ -10,7 +10,7 @@ The parts are built one by one, and cannot be started together yet. Their tests 
 make test
 ```
 
-The tests start Garage, and need no API key.
+The tests start Qdrant, Garage and the search service. They use simple fake embeddings, and need no API key.
 
 `make` lists every command.
 
@@ -18,6 +18,6 @@ The tests start Garage, and need no API key.
 
 | Folder | What it is |
 |---|---|
-| `search-service/` | Hybrid search over the vector database. So far: how text becomes words and vectors |
+| `search-service/` | The only service that can reach Qdrant. `POST /search` runs hybrid search |
 | `file-store/` | The store for uploaded files in development: Garage, with one key that writes and one that only reads |
-| `shared/` | What the Python services agree on: file storage |
+| `shared/` | What the Python services agree on: signed identity, search client, file storage |
