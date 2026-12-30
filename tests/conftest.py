@@ -1,19 +1,72 @@
 import asyncio
 import contextlib
+import json
+import time
 from pathlib import Path
+from typing import Any
 
+import asyncpg
+import httpx
+import jwt
 import pytest
 import uvicorn
+from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi import FastAPI
+from testcontainers.community.postgres import PostgresContainer
 from testcontainers.core.container import DockerContainer
 from testcontainers.core.image import DockerImage
 from testcontainers.core.wait_strategies import HealthcheckWaitStrategy, HttpWaitStrategy
 
+from agent_runtime.config import Settings
+from agent_runtime.main import create_app
+from agent_runtime.services import open_resources
 from search_service.config import Settings as SearchSettings
 from search_service.main import create_app as create_search_service
 from tests import fake_models
 
 SECRET = "test-secret-that-is-long-enough-for-hs256"  # not a real secret
+ISSUER = "http://identity.test/realms/file-agent"
 LITELLM_KEY = "test-litellm-key"  # not a real secret
+SIGNING_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+
+def user_token(key=SIGNING_KEY, algorithm="RS256", **changes: Any) -> str:
+    """An access token as the identity provider would issue it. None removes a claim."""
+    claims = {
+        "iss": ISSUER,
+        "aud": "agent-runtime",
+        "exp": int(time.time()) + 3600,
+        "sub": "alice",
+        "email": "alice@acme.example",
+        "email_verified": True,
+    }
+    claims = {k: v for k, v in (claims | changes).items() if v is not None}
+    return jwt.encode(claims, key, algorithm, headers={"kid": "test-key"})
+
+
+def signed_in(**claims: Any) -> dict[str, str]:
+    return {"Authorization": f"Bearer {user_token(**claims)}"}
+
+
+ALICE = signed_in()
+
+MEMBERS = [
+    ("alice@acme.example", "acme", "analyst"),
+    ("carol@acme.example", "acme", "reader"),
+    ("bob@globex.example", "globex", "analyst"),
+]
+
+
+@pytest.fixture(scope="session")
+async def database_urls():
+    """One server for the tests, with a separate database for each service."""
+    with PostgresContainer("postgres:17", driver=None) as server:
+        base = server.get_connection_url().rsplit("/", 1)[0]
+        conn = await asyncpg.connect(server.get_connection_url())
+        for name in ("runtime", "tools"):
+            await conn.execute(f"CREATE DATABASE {name}")
+        await conn.close()
+        yield {name: f"{base}/{name}" for name in ("runtime", "tools")}
 
 
 @contextlib.asynccontextmanager
@@ -26,6 +79,20 @@ async def serve(app):
     yield f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}"
     server.should_exit = True
     await task
+
+
+@pytest.fixture(scope="session")
+async def jwks_url():
+    """Stands in for the identity provider's public keys."""
+    app = FastAPI()
+    key = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(SIGNING_KEY.public_key()))
+
+    @app.get("/certs")
+    def certs() -> dict:
+        return {"keys": [key | {"kid": "test-key", "use": "sig", "alg": "RS256"}]}
+
+    async with serve(app) as url:
+        yield f"{url}/certs"
 
 
 @pytest.fixture(scope="session")
@@ -84,3 +151,30 @@ async def search_url(qdrant_url, litellm_url):
     )
     async with serve(create_search_service(settings)) as url:  # file IDs are new in every test
         yield url
+
+
+@pytest.fixture
+def settings(database_urls, litellm_url, jwks_url) -> Settings:
+    return Settings(
+        database_url=database_urls["runtime"],
+        oidc_issuer=ISSUER,
+        oidc_jwks_url=jwks_url,
+        litellm_url=litellm_url,
+        litellm_key=LITELLM_KEY,
+    )
+
+
+@pytest.fixture
+async def resources(settings):
+    async with open_resources(settings) as opened:
+        pool = opened.services.pool
+        await pool.execute("TRUNCATE files, conversations, jobs, members CASCADE")
+        await pool.executemany("INSERT INTO members VALUES ($1, $2, $3)", MEMBERS)
+        yield opened
+
+
+@pytest.fixture
+async def client(resources):
+    transport = httpx.ASGITransport(create_app(resources))
+    async with httpx.AsyncClient(transport=transport, base_url="http://test", timeout=30) as c:
+        yield c
