@@ -97,17 +97,30 @@ function Passage({ page }: { page: Paragraph[] }) {
   );
 }
 
-function legend({ rows, row_count }: NonNullable<Source["table"]>): string {
-  return rows.length < row_count
-    ? `First ${rows.length} of ${row_count.toLocaleString()} rows. The answer could use them all.`
+function legend({ rows, row_count, filter }: NonNullable<Source["table"]>): string {
+  const count = row_count.toLocaleString();
+  const cut = rows.length < row_count;
+  if (filter) {
+    const matching = `${count} of ${filter.all_rows.toLocaleString()} rows match`;
+    return cut ? `${matching}. These are the first ${rows.length}.` : matching;
+  }
+  return cut
+    ? `First ${rows.length} of ${count} rows. The answer could use them all.`
     : "The sheet this answer was calculated from";
 }
 
 function Table({ table }: { table: NonNullable<Source["table"]> }) {
-  const { header, rows } = table;
+  const { header, rows, filter } = table;
   const number = /^-?\d+(\.\d+)?$/;
   return (
     <>
+      {filter && (
+        <ul className="filters" aria-label="Filter">
+          {filter.conditions.map((condition) => (
+            <li key={condition} className="pill">{condition}</li>
+          ))}
+        </ul>
+      )}
       <p className="legend quiet">{legend(table)}</p>
       <div className="sheet">
         <table>

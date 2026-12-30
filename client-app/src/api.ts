@@ -15,6 +15,7 @@ export type Citation = {
   label: string;
   file_id: string;
   location: string;
+  filters?: unknown[]; // which rows of a sheet to show. Only passed back to the API
 };
 /** The part of a file that a citation names: text, or the first rows of a table. */
 export type Source = {
@@ -24,7 +25,8 @@ export type Source = {
   table?: {
     header: string[];
     rows: string[][];
-    row_count: number;
+    row_count: number; // with a filter, the rows that match it
+    filter?: { conditions: string[]; all_rows: number };
   };
 };
 export type Message = {
@@ -116,8 +118,8 @@ export function createApi(token: () => string | undefined) {
       body.append("file", file);
       return (await request("/files", { method: "POST", body })).json();
     },
-    source: ({ file_id, location }: Citation, signal: AbortSignal) => {
-      const place = new URLSearchParams({ location });
+    source: ({ file_id, location, filters = [] }: Citation, signal: AbortSignal) => {
+      const place = new URLSearchParams({ location, filters: JSON.stringify(filters) });
       return get<Source>(`/files/${file_id}/source?${place}`, signal);
     },
     deleteFile: (id: string) => request(`/files/${id}`, { method: "DELETE" }),

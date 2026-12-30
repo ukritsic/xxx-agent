@@ -7,17 +7,20 @@ from uuid import UUID, uuid4
 
 import asyncpg
 from fastapi import APIRouter, HTTPException, UploadFile
+from pydantic import TypeAdapter, ValidationError
 
 from agent_runtime import jobs
 from agent_runtime.api.deps import PrincipalDep, ResourcesDep
 from agent_runtime.auth import Principal
 from agent_runtime.ingestion.source import read_source
 from shared.storage import FileStoreError
+from shared.tables import RowFilter
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/files", tags=["files"])
 
 READ_BYTES = 1024 * 1024
+FILTERS = TypeAdapter(list[RowFilter])
 KINDS = {".pdf": "pdf", ".txt": "text", ".md": "text", ".xlsx": "excel", ".csv": "csv"}
 SIGNATURES = {"pdf": b"%PDF-", "excel": b"PK\x03\x04"}
 FIELDS = "id, owner_id, name, kind, size_bytes, status, error, capabilities, details, created_at"
@@ -111,16 +114,27 @@ async def get_file(file_id: UUID, principal: PrincipalDep, resources: ResourcesD
 
 @router.get("/{file_id}/source")
 async def get_source(
-    file_id: UUID, principal: PrincipalDep, resources: ResourcesDep, location: str = ""
+    file_id: UUID,
+    principal: PrincipalDep,
+    resources: ResourcesDep,
+    location: str = "",
+    filters: str = "[]",
 ) -> dict[str, Any]:
-    """The page, lines or sheet that a citation names, for reading next to the answer."""
+    """The page, lines or sheet that a citation names, for reading next to the answer.
+
+    `filters` is the citation's own list, as JSON. It chooses the rows of a sheet.
+    """
+    try:
+        wanted = FILTERS.validate_json(filters)
+    except ValidationError as exc:
+        raise HTTPException(422, "The filters are not valid") from exc
     file = await get_file(file_id, principal, resources)
     if file["status"] != "ready":
         raise HTTPException(404, "File not found")
     try:
         async with resources.services.store.open_local(file_id) as path:
             found = await asyncio.to_thread(
-                read_source, path, file["kind"], file["details"], location
+                read_source, path, file["kind"], file["details"], location, wanted
             )
     except FileNotFoundError as exc:  # deleted while we were reading
         raise HTTPException(404, "File not found") from exc

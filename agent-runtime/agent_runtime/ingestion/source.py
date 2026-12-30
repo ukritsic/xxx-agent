@@ -4,15 +4,25 @@ Nothing is stored for this. A deleted file has no original, so it cannot be show
 """
 
 import re
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
 from agent_runtime.ingestion.spreadsheet import read_rows
 from agent_runtime.ingestion.text import read_lines, read_page
+from shared.tables import RowFilter, UnknownColumn, find_rows
+
+MAX_FILTERED_ROWS = 500
 
 
-def read_source(path: Path, kind: str, details: dict[str, Any], location: str) -> dict | None:
-    """`location` is what the tool server put in the citation.
+def read_source(
+    path: Path,
+    kind: str,
+    details: dict[str, Any],
+    location: str,
+    filters: Collection[RowFilter] = (),
+) -> dict | None:
+    """`location` and `filters` are what the tool server put in the citation.
 
     None if there is no such place.
     """
@@ -37,6 +47,16 @@ def read_source(path: Path, kind: str, details: dict[str, Any], location: str) -
     if layout is None:
         return None
     position = f'Sheet "{name}"' if name else "Table"
-    header, *rows = read_rows(path, kind, name, layout["header_row"])
-    table = {"header": header, "rows": rows, "row_count": layout["row_count"]}
-    return {"position": position, "table": table}
+    if not filters:
+        header, *rows = read_rows(path, kind, name, layout["header_row"])
+        table = {"header": header, "rows": rows, "row_count": layout["row_count"]}
+        return {"position": position, "table": table}
+    try:
+        found = find_rows(
+            path, kind == "csv", name, layout["header_row"], list(filters), MAX_FILTERED_ROWS
+        )
+    except UnknownColumn:
+        return None
+    table = {"header": found.header, "rows": found.rows, "row_count": found.matching}
+    shown = {"conditions": [str(f) for f in filters], "all_rows": found.total}
+    return {"position": position, "table": table | {"filter": shown}}

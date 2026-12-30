@@ -1,11 +1,13 @@
 """What a tool sends back: a result with its sources, or an error the model can read."""
 
 import json
+from collections.abc import Collection
 from typing import Any
 
 from mcp.types import CallToolResult, TextContent
 
 from shared.identity import AllowedFile
+from shared.tables import RowFilter
 
 
 class Refused(Exception):
@@ -31,6 +33,9 @@ def failure(exc: Refused) -> CallToolResult:
     )
 
 
-def cite(file: AllowedFile, location: str = "") -> dict[str, Any]:
+def cite(
+    file: AllowedFile, location: str = "", filters: Collection[RowFilter] = ()
+) -> dict[str, Any]:
     label = f"{file.name}, {location}" if location else file.name
-    return {"label": label, "file_id": str(file.id), "location": location}
+    citation = {"label": label, "file_id": str(file.id), "location": location}
+    return citation | ({"filters": [f.model_dump() for f in filters]} if filters else {})

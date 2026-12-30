@@ -197,7 +197,9 @@ export function Chat(props: Props) {
 function latestSource(turns: Turn[]): Chosen | undefined {
   if (!window.matchMedia(SIDE_BY_SIDE).matches) return undefined;
   const turn = turns.findLastIndex((t) => t.state === "done");
-  const citation = turns[turn]?.citations.find((c) => c.file_id);
+  const files = turns[turn]?.citations.filter((c) => c.file_id) ?? [];
+  // Rows picked out for the user come before a source that is only mentioned.
+  const citation = files.find((c) => c.filters?.length) ?? files[0];
   return citation && { turn, citation };
 }
 

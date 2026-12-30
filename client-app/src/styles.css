@@ -145,6 +145,7 @@ button.pill:hover, a.pill:hover { background: var(--active); }
 .source-body p { margin-top: 10px; }
 .source-body .legend { margin: 0 0 18px; font-size: 13px; }
 mark { padding: 3px 5px; border-radius: 6px; background: var(--mark); color: var(--on-mark); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .sheet table { border-collapse: separate; border-spacing: 3px; margin: 0 -3px; font-size: 13px; font-variant-numeric: tabular-nums; }
 .sheet th, .sheet td { max-width: 240px; padding: 7px 10px; border-radius: 7px; text-align: left; vertical-align: top; }
 .sheet th { position: sticky; top: 0; background: var(--paper); font-weight: 500; vertical-align: bottom; overflow-wrap: normal; }

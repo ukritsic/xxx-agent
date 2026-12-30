@@ -347,15 +347,24 @@ class _Execution:
             await self.lease.complete(conn)
 
     def _citations(self, text: str) -> list[dict[str, Any]]:
-        """Only sources a tool really returned and the answer really names."""
+        """Only sources a tool really returned and the answer really names.
+
+        Rows chosen for the user are always included: showing them was the point of the call.
+        """
         if not text:
             return []
         seen: dict[str, dict[str, Any]] = {}
         for step in self.steps:
             for c in step["content"]["citations"] if step["kind"] == "tool" else ():
-                seen[c["label"]] = c
+                # The rows chosen for the user win over the whole sheet, in any order of calls.
+                if c.get("filters") or not seen.get(c["label"], {}).get("filters"):
+                    seen[c["label"]] = c
         # The lookahead stops "page 1" from matching inside "page 12".
-        return [c for label, c in seen.items() if re.search(re.escape(label) + r"(?![\d-])", text)]
+        return [
+            c
+            for label, c in seen.items()
+            if c.get("filters") or re.search(re.escape(label) + r"(?![\d-])", text)
+        ]
 
 
 def _result_text(content: dict[str, Any]) -> str:

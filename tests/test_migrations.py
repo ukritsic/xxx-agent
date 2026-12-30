@@ -27,4 +27,13 @@ async def test_old_files_are_ingested_again(database_urls):
     found = await conn.fetch("SELECT name, status FROM files ORDER BY name")
     assert [tuple(r) for r in found] == [("a.xlsx", "queued"), ("b.txt", "deleted")]
     assert await conn.fetchval("SELECT count(*) FROM jobs WHERE kind = 'ingest'") == 1
+
+    # Spreadsheets that are already there can be filtered without a new upload.
+    await conn.execute("UPDATE files SET capabilities = '{run_python}' WHERE name = 'a.xlsx'")
+    for step in STEPS[3:]:
+        await conn.execute(step)
+    found = await conn.fetch("SELECT capabilities FROM files ORDER BY name")
+    assert [r["capabilities"] for r in found] == [["run_python", "show_rows"], []]
+    roles = await conn.fetch("SELECT role FROM role_tools WHERE tool = 'files:show_rows'")
+    assert [r["role"] for r in roles] == ["analyst"]
     await conn.close()

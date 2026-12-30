@@ -24,6 +24,7 @@ class Citation(BaseModel):
     label: str  # the exact text the answer should quote, e.g. "handbook.pdf, page 12"
     file_id: str
     location: str
+    filters: list[dict[str, Any]] = []  # which rows of a sheet, see shared/tables.py
 
 
 class ToolResult(BaseModel):

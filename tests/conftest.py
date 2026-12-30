@@ -44,6 +44,7 @@ ALL_TOOLS = [
     for t in (
         "search_document",
         "run_python",
+        "show_rows",
         "web_search",
         "web_fetch",
         "save_report",

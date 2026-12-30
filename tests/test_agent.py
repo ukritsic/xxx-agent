@@ -95,7 +95,7 @@ async def test_a_cited_place_can_be_read_inside_its_tenant_only(client, running)
 
 async def test_excel_answer_comes_from_the_real_cells(client, running, model):
     file = await upload(client, "sales.xlsx", sales_xlsx())
-    assert file["capabilities"] == ["run_python"]
+    assert file["capabilities"] == ["run_python", "show_rows"]
 
     async def analyze(messages, _):
         """Uses the load call the runtime wrote for the model."""
@@ -114,6 +114,64 @@ print(bangkok["Amount (THB)"].sum(), len(bangkok), len(df))"""
     result = json.loads(model.last_tool_result()["content"])
     assert result["output"].split() == ["130000", "3", "4"]  # without the total row
     assert [c["label"] for c in events[-1]["data"]["citations"]] == ['sales.xlsx, sheet "Sales"']
+
+
+async def test_the_user_sees_only_the_rows_they_asked_for(client, running, model):
+    file = await upload(client, "sales.xlsx", sales_xlsx())
+    filters = [
+        {"column": "Branch", "op": "is", "values": ["bangkok"]},
+        {"column": "Amount (THB)", "op": "at least", "values": [50000]},
+    ]
+    look = 'import pandas as pd\nprint("looked")'
+    model.script = [
+        use("show_rows", file_id=file["id"], sheet="Sales", filters=filters),
+        # The whole sheet, cited afterwards under the same name, does not undo the filter.
+        use("run_python", file_ids=[file["id"]], code=look),
+        say("Two sales, now in the table."),  # shown even if the answer does not name the source
+    ]
+    events = await ask(client, "Show Bangkok sales of 50,000 or more", file["id"])
+    counted = json.loads(model.requests[1][-1]["content"][0]["content"])
+    assert (counted["matching_rows"], counted["all_rows"]) == (2, 4)  # no total row
+
+    [citation] = events[-1]["data"]["citations"]
+    chat = events[0]["data"]["conversation_id"]
+    saved = (await client.get(f"/conversations/{chat}/messages", headers=ALICE)).json()
+    assert saved[-1]["citations"] == [citation]
+
+    url = f"/files/{file['id']}/source"
+    place = {"location": citation["location"], "filters": json.dumps(citation["filters"])}
+    table = (await client.get(url, params=place, headers=ALICE)).json()["table"]
+    assert [row[0] for row in table["rows"]] == ["2026-01-05", "2026-02-03"]
+    assert (table["row_count"], table["filter"]) == (
+        2,
+        {"conditions": ["Branch is bangkok", "Amount (THB) at least 50000"], "all_rows": 4},
+    )
+    assert (await client.get(url, params=place, headers=BOB)).status_code == 404
+    for bad, status in (("nonsense", 422), ('[{"column":"X","op":"is","values":["1"]}]', 404)):
+        assert (
+            await client.get(url, params=place | {"filters": bad}, headers=ALICE)
+        ).status_code == status
+
+
+async def test_a_filter_that_cannot_work_is_explained_to_the_model(client, running, model):
+    file = await upload(client, "sales.xlsx", sales_xlsx())
+    text = await upload(client, "handbook.txt", HANDBOOK.encode())
+
+    def show(file_id=file["id"], sheet="Sales", column="Branch", value="Bangkok"):
+        wanted = [{"column": column, "op": "is", "values": [value]}]
+        return use("show_rows", file_id=file_id, sheet=sheet, filters=wanted)
+
+    tries = [show(value="Phuket"), show(column="City"), show(sheet="May"), show(text["id"])]
+    model.script = [*tries, say("Sorry.")]
+    await ask(client, "?", file["id"], text["id"])
+    errors = [request[-1]["content"][0]["content"] for request in model.requests[1:]]
+    assert [e.split(":")[0] for e in errors] == [
+        "NO_ROWS",
+        "UNKNOWN_COLUMN",
+        "UNKNOWN_SHEET",
+        "WRONG_TOOL",
+    ]
+    assert "Bangkok, Chiang Mai" in errors[0]  # so it can correct the value
 
 
 async def test_the_whole_flow_works_with_the_demo_model(settings, resources):

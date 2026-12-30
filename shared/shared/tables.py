@@ -1,24 +1,107 @@
-"""Read spreadsheets as rows."""
+"""Read spreadsheets as rows, and pick the rows that match a filter.
+
+The tool server checks a filter when the agent sets it, and the runtime applies it again to show
+the rows to a person. Both use this code, so what the agent was told is what the person sees.
+"""
 
 import csv
 import io
 import re
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 from datetime import datetime, time
+from itertools import islice
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import openpyxl
+from pydantic import BaseModel, Field
 
 SHOWN_COLUMNS = 30
+VALUES_LISTED = 20
 SUMMARY_ROW = re.compile(
     r"^\s*((grand|sub)[\s-]*)?totals?\s*:?\s*$|^\s*(รวม|รวมทั้งหมด|รวมทั้งสิ้น|ยอดรวม)\s*:?\s*$", re.I
 )
+ISO_DATE = re.compile(r"\d{4}-\d{2}")
 
 
 class NotText(ValueError):
     """The bytes are not a plain text file."""
+
+
+class UnknownColumn(LookupError):
+    """The table has no such column."""
+
+
+class RowFilter(BaseModel):
+    """One condition on one column. A row is shown when it meets every condition."""
+
+    column: str = Field(description="The column name, exactly as in the file list")
+    op: Literal["is", "is not", "contains", "less than", "at most", "more than", "at least"]
+    values: list[str | int | float] = Field(
+        min_length=1,
+        max_length=50,
+        description="One value, or several for 'any of these'. Upper and lower case are the same. "
+        "Write dates as 2026-01-31, or 2026-01 for a month. Use '' for an empty cell",
+    )
+
+    def __str__(self) -> str:
+        return f"{self.column} {self.op} {' or '.join(str(v) or '(empty)' for v in self.values)}"
+
+    def accepts(self, cell: Any) -> bool:
+        wanted = [str(v) for v in self.values]
+        if self.op == "is not":
+            return not any(_same(cell, w) for w in wanted)
+        test = {"is": _same, "contains": _contains}.get(self.op)
+        return any(test(cell, w) if test else _compares(cell, self.op, w) for w in wanted)
+
+
+@dataclass
+class Found:
+    header: list[str]
+    rows: list[list[str]] = field(default_factory=list)  # the first ones, as text
+    matching: int = 0
+    total: int = 0
+    values: dict[str, list[str]] = field(default_factory=dict)  # some of each filtered column
+
+
+def find_rows(
+    path: Path,
+    is_csv: bool,
+    sheet: str | None,
+    header_row: int,
+    filters: list[RowFilter],
+    limit: int,
+) -> Found:
+    """Check every row of the table. Empty rows and "Total" rows are left out."""
+    with open_rows(path, is_csv, sheet) as all_rows:
+        from_header = (list(row) for row in islice(all_rows, header_row - 1, None))
+        header = next(from_header)
+        names = pandas_names(header)
+        for wanted in filters:
+            if wanted.column not in names:
+                raise UnknownColumn(wanted.column)
+        places = [(names.index(f.column), f) for f in filters]
+        seen: dict[str, dict[str, None]] = {f.column: {} for f in filters}
+        found = Found([shown(v) for v in header[:SHOWN_COLUMNS]])
+        for row in from_header:
+            if all(blank(v) for v in row) or is_summary(row):
+                continue
+            found.total += 1
+            matches = True
+            for i, wanted in places:
+                cell = row[i] if i < len(row) else None
+                if len(seen[wanted.column]) < VALUES_LISTED:
+                    seen[wanted.column][shown(cell)] = None
+                matches &= wanted.accepts(number(cell) if is_csv else cell)
+            if matches:
+                found.matching += 1
+                if len(found.rows) < limit:
+                    found.rows.append([shown(v) for v in row[:SHOWN_COLUMNS]])
+    found.values = {column: list(values) for column, values in seen.items()}
+    found.header, *found.rows = same_width([found.header, *found.rows])
+    return found
 
 
 @contextmanager
@@ -98,3 +181,48 @@ def number(value: Any) -> Any:
         return float(value)
     except (TypeError, ValueError):
         return value
+
+
+def _same(cell: Any, wanted: str) -> bool:
+    if _folded(shown(cell)) == _folded(wanted):
+        return True
+    return _is_number(cell) and _number_in(wanted) == cell
+
+
+def _contains(cell: Any, wanted: str) -> bool:
+    return _folded(wanted) in _folded(shown(cell))
+
+
+def _compares(cell: Any, op: str, wanted: str) -> bool:
+    """Numbers with numbers and dates with dates. Anything else does not match."""
+    wanted = wanted.strip()
+    if _is_number(cell):
+        left, right = cell, _number_in(wanted)
+        if right is None:
+            return False
+    else:
+        # Cut to the same length, so "at most 2026-01" includes all of January.
+        left, right = shown(cell)[: len(wanted)], wanted
+        if not ISO_DATE.match(left) or not ISO_DATE.match(right):
+            return False
+    return {
+        "less than": left < right,
+        "at most": left <= right,
+        "more than": left > right,
+        "at least": left >= right,
+    }[op]
+
+
+def _is_number(cell: Any) -> bool:
+    return isinstance(cell, int | float) and not isinstance(cell, bool)
+
+
+def _number_in(text: str) -> float | None:
+    try:
+        return float(text.replace(",", ""))
+    except ValueError:
+        return None
+
+
+def _folded(text: str) -> str:
+    return " ".join(text.split()).casefold()
