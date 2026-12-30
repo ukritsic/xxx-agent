@@ -1,0 +1,46 @@
+# The workspace: one lock file and one test run for every Python service.
+[project]
+name = "file-agent"
+version = "0.2.0"
+requires-python = ">=3.12"
+dependencies = ["agent-runtime", "given-services[sandbox]", "search-service", "tool-server"]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["agent-runtime", "given-services", "search-service", "shared", "tool-server"]
+
+[tool.uv.sources]
+agent-runtime = { workspace = true }
+given-services = { workspace = true }
+search-service = { workspace = true }
+tool-server = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "agent-runtime", "given-services", "search-service", "tool-server"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+
+[tool.ruff]
+line-length = 100
+src = ["agent-runtime", "given-services", "search-service", "shared", "tool-server"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC", "S"]
+ignore = ["B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "E501", "ASYNC110"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "pyyaml>=6.0.5",
+    "reportlab>=5.2.0",
+    "ruff>=0.17.8",
+    "testcontainers[postgres]>=4.15.0",
+]

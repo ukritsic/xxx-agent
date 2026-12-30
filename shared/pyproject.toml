@@ -1,0 +1,21 @@
+[project]
+name = "file-agent-shared"
+version = "0.2.0"
+description = "What the Python services agree on: identity, database setup, file storage, search client, reading tables"
+requires-python = ">=3.12"
+dependencies = [
+    "asyncpg>=0.32.0",
+    "boto3>=1.42.0",
+    "httpx>=0.29.0",
+    "openpyxl>=3.1.5",
+    "pydantic-settings>=2.16.4",
+    "pyjwt>=2.15.1",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.1,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "shared"
+module-root = ""

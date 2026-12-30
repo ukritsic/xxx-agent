@@ -1,0 +1,10 @@
+*
+!pyproject.toml
+!uv.lock
+!agent-runtime
+!given-services
+!search-service
+!tool-server
+!shared
+**/__pycache__
+**/.env
