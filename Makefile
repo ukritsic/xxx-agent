@@ -9,7 +9,7 @@ STORES  := dev-runtime-db dev-qdrant dev-file-store
 
 .DEFAULT_GOAL := help
 .PHONY: help setup up dev backend given stores ps logs restart down clean \
-        test lint format db token check-env
+        test lint format db reindex token check-env
 
 help: ## Show this list
 	@awk -F ':.*## ' '/^##@/ {printf "\n%s\n", substr($$0, 5)} \
@@ -87,6 +87,9 @@ format: ## Fix style and formatting
 
 db: ## Open psql on the runtime database
 	$(DEV) exec runtime-db psql -U runtime
+
+reindex: ## Index every document again, after changing the embedding model
+	$(DEV) exec worker python -m agent_runtime.reindex
 
 user ?= admin_t1
 token: ## Print an access token for the API. user=admin_t2 picks the other user

@@ -169,7 +169,11 @@ All chat and embedding calls go through LiteLLM, the only service that holds pro
 
 After changing them, run `docker compose up -d --force-recreate litellm search api worker`. With another chat model, set `input_price` and `output_price` in `agent_runtime/config.py` to its prices, because the cost limit of a run uses them.
 
-Each embedding model gets its own Qdrant collection.
+Each embedding model gets its own Qdrant collection. After changing it, index the documents again:
+
+```bash
+make reindex
+```
 
 ## Test
 
