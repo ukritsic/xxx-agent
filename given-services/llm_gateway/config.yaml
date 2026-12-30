@@ -1,0 +1,52 @@
+# LiteLLM's own config file: https://docs.litellm.ai/docs/proxy/configs
+# Keys are read from the .env file in this folder. After a change to either file:
+#   docker compose up -d --force-recreate litellm
+
+model_list:
+  # model_name is what our services ask for: MODEL_NAME and EMBEDDING_MODEL in the main .env.
+  # litellm_params.model is <provider>/<the provider's model name>.
+
+  # Chat
+  - model_name: claude-opus-5-6
+    litellm_params:
+      model: anthropic/claude-opus-5-6
+      api_key: os.environ/ANTHROPIC_API_KEY
+
+  - model_name: deepseek-flash
+    litellm_params:
+      model: deepseek/deepseek-flash
+      api_key: os.environ/DEEPSEEK_API_KEY
+    model_info:
+      supports_reasoning: true
+
+  # Embeddings
+  - model_name: embed-v5.0-pro # 2048 numbers per text
+    litellm_params:
+      model: cohere/embed-v5.0-pro
+      api_key: os.environ/COHERE_API_KEY
+    model_info:
+      mode: embedding
+
+  - model_name: text-embedding-3-small
+    litellm_params:
+      model: openai/text-embedding-3-small
+      api_key: os.environ/OPENAI_API_KEY
+      # api_base: https://my-api.example/v1 # for your own API in OpenAI's format
+    model_info:
+      mode: embedding
+
+  # - model_name: my-gemini-model
+  #   litellm_params:
+  #     model: gemini/<model name>
+  #     api_key: os.environ/GEMINI_API_KEY
+
+litellm_settings:
+  drop_params: true # leave out settings a model does not know, such as reasoning_effort
+  request_timeout: 600
+  telemetry: false
+
+router_settings:
+  num_retries: 0 # the agent retries itself, and tells the web app to drop the partial text
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY

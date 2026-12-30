@@ -19,5 +19,6 @@ The tests start Qdrant, Garage and the search service. They use simple fake embe
 | Folder | What it is |
 |---|---|
 | `search-service/` | The only service that can reach Qdrant. `POST /search` runs hybrid search |
+| `given-services/` | Services the company already has: LiteLLM as the LLM gateway |
 | `file-store/` | The store for uploaded files in development: Garage, with one key that writes and one that only reads |
 | `shared/` | What the Python services agree on: signed identity, search client, file storage |
