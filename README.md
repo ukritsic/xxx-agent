@@ -18,7 +18,7 @@ The tests start PostgreSQL, Qdrant, Garage and the real services. They use simpl
 
 | Folder | What it is |
 |---|---|
-| `agent-runtime/` | The API |
+| `agent-runtime/` | The API, and the worker that reads uploaded files |
 | `search-service/` | The only service that can reach Qdrant. `POST /search` runs hybrid search |
 | `given-services/` | Services the company already has: LiteLLM as the LLM gateway |
 | `file-store/` | The store for uploaded files in development: Garage, with one key that writes and one that only reads |

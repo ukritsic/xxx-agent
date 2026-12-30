@@ -20,6 +20,7 @@ from testcontainers.core.wait_strategies import HealthcheckWaitStrategy, HttpWai
 from agent_runtime.config import Settings
 from agent_runtime.main import create_app
 from agent_runtime.services import open_resources
+from agent_runtime.worker import Worker
 from search_service.config import Settings as SearchSettings
 from search_service.main import create_app as create_search_service
 from tests import fake_models
@@ -49,12 +50,25 @@ def signed_in(**claims: Any) -> dict[str, str]:
 
 
 ALICE = signed_in()
+BOB = signed_in(sub="bob", email="bob@globex.example")
+CAROL = signed_in(sub="carol", email="carol@acme.example")  # Alice's colleague
 
 MEMBERS = [
     ("alice@acme.example", "acme", "analyst"),
     ("carol@acme.example", "acme", "reader"),
     ("bob@globex.example", "globex", "analyst"),
 ]
+
+HANDBOOK = """Employee handbook
+
+Annual leave
+After 3 years of service you get 15 days of annual leave per year.
+
+Parking
+Staff parking is on floor B2.
+
+พนักงานลาป่วยได้ไม่เกิน 30 วันต่อปี
+"""
 
 
 @pytest.fixture(scope="session")
@@ -154,13 +168,17 @@ async def search_url(qdrant_url, litellm_url):
 
 
 @pytest.fixture
-def settings(database_urls, litellm_url, jwks_url) -> Settings:
+def settings(database_urls, search_url, litellm_url, jwks_url, file_store) -> Settings:
     return Settings(
         database_url=database_urls["runtime"],
+        internal_token_secret=SECRET,
+        **file_store["writer"],
         oidc_issuer=ISSUER,
         oidc_jwks_url=jwks_url,
+        search_url=search_url,
         litellm_url=litellm_url,
         litellm_key=LITELLM_KEY,
+        lease_s=2,
     )
 
 
@@ -174,7 +192,32 @@ async def resources(settings):
 
 
 @pytest.fixture
+def worker(resources) -> Worker:
+    return Worker(resources)
+
+
+@pytest.fixture
 async def client(resources):
     transport = httpx.ASGITransport(create_app(resources))
     async with httpx.AsyncClient(transport=transport, base_url="http://test", timeout=30) as c:
         yield c
+
+
+@pytest.fixture
+async def running(worker):
+    """A worker consuming jobs in the background, as in production."""
+    task = asyncio.create_task(worker.run_forever())
+    yield
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+
+
+async def upload(client, name: str, content: bytes, wait: bool = True, headers=ALICE) -> dict:
+    response = await client.post("/files", files={"file": (name, content)}, headers=headers)
+    assert response.status_code == 202, response.text
+    file = response.json()
+    while wait and file["status"] in ("queued", "processing"):
+        await asyncio.sleep(0.05)
+        file = (await client.get(f"/files/{file['id']}", headers=headers)).json()
+    return file

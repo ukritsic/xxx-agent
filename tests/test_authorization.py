@@ -7,7 +7,11 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 from tests.conftest import (
     ALICE,
+    BOB,
+    CAROL,
+    HANDBOOK,
     signed_in,
+    upload,
     user_token,
 )
 
@@ -68,3 +72,25 @@ async def test_access_changes_in_the_table_work_at_once(client, resources):
     assert me == {"tenant_id": "acme", "tools": ["files:search_document"]}
     await pool.execute("DELETE FROM members WHERE email = 'new@acme.example'")
     assert (await client.get("/me", headers=token)).status_code == 403
+
+
+async def test_files_are_shared_within_a_tenant(client, running):
+    file = await upload(client, "handbook.txt", HANDBOOK.encode())
+    assert file["mine"] and "owner_id" not in file
+    url = f"/files/{file['id']}"
+
+    [listed] = (await client.get("/files", headers=CAROL)).json()
+    assert (listed["id"], listed["mine"]) == (file["id"], False)
+    assert (await client.get(url, headers=CAROL)).json() == listed
+
+    assert (await client.get("/files", headers=BOB)).json() == []
+
+
+async def test_only_the_person_who_uploaded_a_file_can_delete_it(client, running):
+    file = await upload(client, "handbook.txt", HANDBOOK.encode())
+    url = f"/files/{file['id']}"
+    assert (await client.delete(url, headers=CAROL)).status_code == 403
+    assert (await client.delete(url, headers=BOB)).status_code == 404
+    assert (await client.get(url, headers=ALICE)).json()["status"] == "ready"
+    assert (await client.delete(url, headers=ALICE)).status_code == 202
+    assert (await client.get("/files", headers=CAROL)).json() == []
