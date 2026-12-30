@@ -151,6 +151,17 @@ services:
       <<: *healthcheck
       test: python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:4000/health/liveliness')"
 
+  web-search:
+    build: { context: ., dockerfile: given-services/Dockerfile, target: web-search }
+    image: file-agent/web-search
+    restart: unless-stopped
+    environment:
+      WEB_FAILURE_RATE: ${WEB_FAILURE_RATE:-0}
+    networks: [web]
+    healthcheck:
+      <<: *healthcheck
+      test: python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8300/healthz')"
+
   # Runs code written by the model: no internet, no secrets, nothing to write to but /tmp.
   sandbox:
     build: { context: ., dockerfile: given-services/Dockerfile, target: sandbox }
@@ -223,6 +234,7 @@ networks:
   file-data: { internal: true }
   search-data: { internal: true }
   sandbox: { internal: true }
+  web: { internal: true }
 
 volumes:
   file-store:

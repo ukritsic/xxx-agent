@@ -8,6 +8,9 @@ import yaml
 
 from agent_runtime.config import Settings
 from sandbox import main as sandbox_module
+from tests.conftest import serve
+from web_search.main import Settings as WebSettings
+from web_search.main import create_app as create_web_search
 
 
 @pytest.fixture
@@ -56,6 +59,12 @@ async def test_sandbox_ends_after_its_lifetime(sandbox_url, monkeypatch):
         id_ = (await http.post("/sandboxes")).json()["id"]
         reply = await http.post(f"/sandboxes/{id_}/execute", json={"code": "print(1)"})
     assert reply.status_code == 404
+
+
+async def test_web_calls_can_fail():
+    async with serve(create_web_search(WebSettings(web_delay_s=0, web_failure_rate=1))) as url:
+        async with httpx.AsyncClient(base_url=url) as http:
+            assert (await http.post("/search", json={"query": "laptop"})).status_code == 502
 
 
 def test_litellm_offers_the_default_chat_model():

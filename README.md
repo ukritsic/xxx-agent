@@ -24,7 +24,7 @@ agent-runtime api ──> runtime-db <── agent-runtime worker
 | `agent-runtime/` | The API, and the worker that runs the agent loop and reads uploaded files |
 | `tool-server/` | MCP server with the agent's tools |
 | `search-service/` | The only service that can reach Qdrant. `POST /search` runs hybrid search |
-| `given-services/` | Services the company already has: LiteLLM as the LLM gateway, and a local stand-in for the sandbox |
+| `given-services/` | Services the company already has: LiteLLM as the LLM gateway, and local stand-ins for web search and the sandbox |
 | `client-app/` | Web app for customers |
 | `file-store/` | The store for uploaded files in development: Garage, with one key that writes and one that only reads |
 | `identity/` | OpenID provider setup: the demo users, and the login page in the web app's look |

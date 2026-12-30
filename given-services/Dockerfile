@@ -10,6 +10,13 @@ COPY tool-server/pyproject.toml tool-server/
 COPY shared shared
 RUN useradd --create-home service
 
+FROM base AS web-search
+RUN uv sync --locked --no-dev --package given-services
+WORKDIR /srv/given-services
+COPY given-services .
+USER service
+CMD ["uvicorn", "--factory", "web_search.main:create_app", "--host", "0.0.0.0", "--port", "8300"]
+
 FROM base AS sandbox
 RUN uv sync --locked --no-dev --package given-services --extra sandbox
 WORKDIR /srv/given-services
