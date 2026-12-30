@@ -6,10 +6,12 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from mcp import Client
 
+from agent_runtime.agent.gateway import _Bearer
 from shared import identity as identity_module
-from shared.identity import Identity, sign
-from tests.conftest import ALL_TOOLS, SECRET
+from shared.identity import AllowedFile, Identity, sign
+from tests.conftest import ALICE, ALL_TOOLS, HANDBOOK, SECRET, upload
 
 ROOT = Path(__file__).parent.parent
 
@@ -47,6 +49,26 @@ async def test_calls_without_a_valid_token_are_refused(tool_server_url, token):
 def test_expired_token_is_refused(monkeypatch):
     monkeypatch.setattr(identity_module, "LIFETIME_S", -1)
     assert identity_module.verify(sign(identity(), "files", SECRET), "files", SECRET) is None
+
+
+async def test_file_access_comes_from_the_token_and_not_the_arguments(
+    client, running, tool_server_url
+):
+    file = await upload(client, "handbook.txt", HANDBOOK.encode(), headers=ALICE)
+    arguments = {"query": "annual leave", "file_ids": [file["id"]]}
+    allowed = [AllowedFile(id=file["id"], name="handbook.txt", capabilities=["search_document"])]
+
+    async def call(who):
+        auth = _Bearer(sign(who, "files", SECRET))
+        async with Client(f"{tool_server_url}/mcp", auth=auth) as mcp:
+            return await mcp.call_tool("search_document", arguments)
+
+    assert "15 days" in (await call(identity(files=allowed))).content[0].text
+    refused = await call(identity(files=[]))
+    assert refused.is_error and refused.structured_content["error_code"] == "FILE_NOT_FOUND"
+    # Even a token that wrongly lists the file finds nothing under another tenant.
+    other = await call(identity(files=allowed, tenant_id="globex", user_id="bob"))
+    assert '"passages": []' in other.content[0].text
 
 
 def test_services_do_not_import_each_other():

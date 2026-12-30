@@ -10,8 +10,12 @@ from tests.conftest import (
     BOB,
     CAROL,
     HANDBOOK,
+    ask,
+    parse_sse,
+    say,
     signed_in,
     upload,
+    use,
     user_token,
 )
 
@@ -74,7 +78,17 @@ async def test_access_changes_in_the_table_work_at_once(client, resources):
     assert (await client.get("/me", headers=token)).status_code == 403
 
 
-async def test_files_are_shared_within_a_tenant(client, running):
+async def test_tool_permission_never_widens_data_permission(client, running, model):
+    """Bob may use every tool, but only on his own tenant's data."""
+    file = await upload(client, "handbook.txt", HANDBOOK.encode())
+    body = {"question": "?", "file_ids": [file["id"]]}
+    assert (await client.post("/ask", json=body, headers=BOB)).status_code == 404
+
+    same_name = signed_in(sub="alice", email="bob@globex.example")
+    assert (await client.get(f"/files/{file['id']}", headers=same_name)).status_code == 404
+
+
+async def test_files_are_shared_within_a_tenant(client, running, model):
     file = await upload(client, "handbook.txt", HANDBOOK.encode())
     assert file["mine"] and "owner_id" not in file
     url = f"/files/{file['id']}"
@@ -82,6 +96,17 @@ async def test_files_are_shared_within_a_tenant(client, running):
     [listed] = (await client.get("/files", headers=CAROL)).json()
     assert (listed["id"], listed["mine"]) == (file["id"], False)
     assert (await client.get(url, headers=CAROL)).json() == listed
+
+    model.script = [
+        use("search_document", query="annual leave", file_ids=[file["id"]]),
+        say("You get 15 days (handbook.txt, lines 1-9)."),
+    ]
+    body = {"question": "How many leave days?", "file_ids": [file["id"]]}
+    events = parse_sse((await client.post("/ask", json=body, headers=CAROL)).text)
+    assert "15 days of annual leave" in model.last_tool_result()["content"]
+    assert [c["file_id"] for c in events[-1]["data"]["citations"]] == [file["id"]]
+    # The file is shared. What Carol asked about it is not.
+    assert (await client.get("/conversations", headers=ALICE)).json() == []
 
     assert (await client.get("/files", headers=BOB)).json() == []
 
@@ -94,3 +119,14 @@ async def test_only_the_person_who_uploaded_a_file_can_delete_it(client, running
     assert (await client.get(url, headers=ALICE)).json()["status"] == "ready"
     assert (await client.delete(url, headers=ALICE)).status_code == 202
     assert (await client.get("/files", headers=CAROL)).json() == []
+
+
+async def test_conversations_are_listed_for_their_owner_only(client, running, model):
+    file = await upload(client, "handbook.txt", HANDBOOK.encode())
+    model.script = [say("ok")]
+    started = (await ask(client, "What is the leave policy?", file["id"]))[0]["data"]
+    mine = (await client.get("/conversations", headers=ALICE)).json()
+    assert [(c["id"], c["title"]) for c in mine] == [
+        (started["conversation_id"], "What is the leave policy?")
+    ]
+    assert (await client.get("/conversations", headers=BOB)).json() == []

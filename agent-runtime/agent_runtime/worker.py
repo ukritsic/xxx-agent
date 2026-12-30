@@ -10,9 +10,11 @@ import logging
 import signal
 
 from agent_runtime import jobs
+from agent_runtime.agent.loop import AgentRunner
 from agent_runtime.config import Settings
 from agent_runtime.ingestion.pipeline import Ingestion
 from agent_runtime.jobs import Lease, LeaseLost
+from agent_runtime.runs import lifecycle
 from agent_runtime.services import Resources, open_resources
 
 log = logging.getLogger("worker")
@@ -27,11 +29,13 @@ class Worker:
         self._ingestion = Ingestion(
             resources.services.store, resources.services.search, resources.settings.max_pages
         )
+        self._runner = AgentRunner(resources.model, resources.use_cases, resources.settings)
 
     async def run_forever(self) -> None:
         async with asyncio.TaskGroup() as group:
             for _ in range(self._settings.worker_concurrency):
                 group.create_task(self._consume())
+            group.create_task(self._expire_approvals())
 
     async def _consume(self) -> None:
         while True:
@@ -71,6 +75,8 @@ class Worker:
     async def _handle(self, lease: Lease) -> None:
         if lease.attempts > self._settings.job_max_attempts:
             await self._give_up(lease)
+        elif lease.kind == "run":
+            await self._runner.run(lease)
         elif lease.kind == "ingest":
             await self._ingestion.ingest(lease)
         else:
@@ -81,6 +87,8 @@ class Worker:
             await self._ingestion.fail(lease, "The file could not be processed. Please try again.")
             return
         async with lease.tx() as conn:
+            if lease.kind == "run":
+                await lifecycle.finish(conn, lease.ref_id, "failed", "internal_error")
             await lease.complete(conn, "failed")
 
     async def _heartbeat(self, lease: Lease) -> None:
@@ -92,6 +100,17 @@ class Worker:
                     return
             except Exception:
                 log.exception("could not renew job %s", lease.id)
+
+    async def _expire_approvals(self) -> None:
+        while True:
+            try:
+                await self.expire_once()
+            except Exception:
+                log.exception("approval expiry failed")
+            await asyncio.sleep(5)
+
+    async def expire_once(self) -> None:
+        await lifecycle.expire_approvals(self._pool)
 
 
 async def _stop(task: asyncio.Task) -> None:
@@ -106,7 +125,7 @@ async def main() -> None:
         task = asyncio.create_task(Worker(resources).run_forever())
         for sig in (signal.SIGTERM, signal.SIGINT):
             asyncio.get_running_loop().add_signal_handler(sig, task.cancel)
-        log.info("worker started")
+        log.info("worker started, model=%s", resources.model.name)
         with contextlib.suppress(asyncio.CancelledError):
             await task
         log.info("worker stopped")

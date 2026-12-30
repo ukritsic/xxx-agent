@@ -19,6 +19,8 @@ class Settings(FileStoreSettings):
     oidc_audience: str = "agent-runtime"
 
     search_url: str
+    # Tool servers by name, as JSON. A new team adds an entry here and a use-case folder.
+    mcp_servers: dict[str, str]
 
     litellm_url: str  # without /v1
     litellm_key: SecretStr
@@ -33,6 +35,11 @@ class Settings(FileStoreSettings):
 
     max_upload_mb: int = 50
     max_pages: int = 200
+
+    run_step_limit: int = 30
+    run_time_limit_s: float = 900
+    run_cost_limit_usd: Decimal = Decimal("0.50")
+    approval_ttl_s: float = 24 * 3600
 
     worker_concurrency: int = 4
     lease_s: float = 15
