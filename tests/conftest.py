@@ -181,7 +181,9 @@ async def tool_server_url(search_url):
 
 
 @pytest.fixture
-def settings(database_urls, search_url, litellm_url, jwks_url, file_store) -> Settings:
+def settings(
+    database_urls, search_url, tool_server_url, litellm_url, jwks_url, file_store
+) -> Settings:
     return Settings(
         database_url=database_urls["runtime"],
         internal_token_secret=SECRET,
@@ -189,6 +191,7 @@ def settings(database_urls, search_url, litellm_url, jwks_url, file_store) -> Se
         oidc_issuer=ISSUER,
         oidc_jwks_url=jwks_url,
         search_url=search_url,
+        mcp_servers={"files": f"{tool_server_url}/mcp"},
         litellm_url=litellm_url,
         litellm_key=LITELLM_KEY,
         lease_s=2,

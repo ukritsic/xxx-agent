@@ -19,6 +19,8 @@ class Settings(FileStoreSettings):
     oidc_audience: str = "agent-runtime"
 
     search_url: str
+    # Tool servers by name, as JSON. A new team adds an entry here.
+    mcp_servers: dict[str, str]
 
     litellm_url: str  # without /v1
     litellm_key: SecretStr
