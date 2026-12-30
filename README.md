@@ -135,6 +135,8 @@ The token lasts five minutes.
 | PDF, TXT, MD | Split into chunks with their page or line numbers. Each chunk goes to Qdrant with a vector for its meaning and one for its words | `search_document`: Qdrant ranks by both and merges the two rankings |
 | XLSX, CSV | Only the layout is saved: sheets, column names, header row and total rows. No cell value is stored in a database | `run_python`: the file is copied into a new sandbox, where the model's pandas code reads the real cells. |
 
+The source panel reads the cited part again from the uploaded file each time (`GET /files/{id}/source`), and stores nothing.
+
 ## Where files are stored
 
 Uploaded files are in a bucket, as `<file_id>/original`, and all access goes through `FileStore` in `shared/storage.py`. It uses the S3 API, so development and production run the same code. In development the bucket is in [Garage](https://garagehq.deuxfleurs.fr), a small open-source store. It runs as one node without copies, so it is not for production.
@@ -195,6 +197,7 @@ To add a tool to our own tool server instead, write it in `tool-server/tool_serv
 | Sign-in and permissions | `agent_runtime/auth.py` |
 | Where files are stored | `shared/storage.py` |
 | How a file is read | `agent_runtime/ingestion/` |
+| What the source panel shows | `agent_runtime/ingestion/source.py` |
 | A tool | `tool_server/tools/` |
 | Who may call a tool or read a file | `tool_server/access.py` |
 | Calls to the sandbox and web search | `tool_server/clients/` |

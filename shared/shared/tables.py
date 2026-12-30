@@ -1,9 +1,17 @@
 """Read spreadsheets as rows."""
 
 import csv
+import io
 import re
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
+from datetime import datetime, time
+from pathlib import Path
 from typing import Any
 
+import openpyxl
+
+SHOWN_COLUMNS = 30
 SUMMARY_ROW = re.compile(
     r"^\s*((grand|sub)[\s-]*)?totals?\s*:?\s*$|^\s*(รวม|รวมทั้งหมด|รวมทั้งสิ้น|ยอดรวม)\s*:?\s*$", re.I
 )
@@ -11,6 +19,36 @@ SUMMARY_ROW = re.compile(
 
 class NotText(ValueError):
     """The bytes are not a plain text file."""
+
+
+@contextmanager
+def open_rows(path: Path, is_csv: bool, sheet: str | None) -> Iterator[Iterable[Iterable[Any]]]:
+    if is_csv:
+        text, _ = decode(path.read_bytes())
+        yield csv.reader(io.StringIO(text), dialect(text))
+        return
+    # Opened here because openpyxl refuses a path without an Excel extension.
+    with path.open("rb") as raw:
+        book = openpyxl.load_workbook(raw, data_only=True, read_only=True)
+        try:
+            yield book[sheet].iter_rows(values_only=True)
+        finally:
+            book.close()
+
+
+def same_width(rows: list[list[str]]) -> list[list[str]]:
+    """Cut the empty columns on the right, and fill short rows."""
+    width = max((i for row in rows for i, cell in enumerate(row, 1) if cell), default=0)
+    return [(row + [""] * width)[:width] for row in rows]
+
+
+def shown(value: Any) -> str:
+    """A cell as a person reads it."""
+    if isinstance(value, datetime) and value.time() == time.min:
+        value = value.date()
+    if isinstance(value, float):
+        return f"{value:.10g}"
+    return "" if value is None else str(value).strip()
 
 
 def decode(raw: bytes) -> tuple[str, str]:

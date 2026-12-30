@@ -54,6 +54,22 @@ def parse_text(path: Path) -> tuple[list[Chunk], dict]:
     return chunks, {"lines": len(lines)}
 
 
+def read_page(path: Path, number: int) -> list[str]:
+    """The lines of one page, 1-based, cleaned the same way as for search."""
+    with _pdfium_lock:
+        pdf = pdfium.PdfDocument(path)
+        try:
+            text = pdf[number - 1].get_textpage().get_text_bounded()
+        finally:
+            pdf.close()
+    return _clean(text)
+
+
+def read_lines(path: Path, first: int, last: int) -> list[str]:
+    """Lines `first` to `last`, 1-based and inclusive."""
+    return _clean(decode(path.read_bytes())[0])[max(first, 1) - 1 : last]
+
+
 def decode(raw: bytes) -> tuple[str, str]:
     """The text, and the name of its encoding."""
     try:

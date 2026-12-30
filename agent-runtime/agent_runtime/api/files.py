@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import logging
 from pathlib import PurePath
@@ -10,6 +11,7 @@ from fastapi import APIRouter, HTTPException, UploadFile
 from agent_runtime import jobs
 from agent_runtime.api.deps import PrincipalDep, ResourcesDep
 from agent_runtime.auth import Principal
+from agent_runtime.ingestion.source import read_source
 from shared.storage import FileStoreError
 
 log = logging.getLogger(__name__)
@@ -105,6 +107,26 @@ async def get_file(file_id: UUID, principal: PrincipalDep, resources: ResourcesD
     if row is None:
         raise HTTPException(404, "File not found")
     return _shown(row, principal)
+
+
+@router.get("/{file_id}/source")
+async def get_source(
+    file_id: UUID, principal: PrincipalDep, resources: ResourcesDep, location: str = ""
+) -> dict[str, Any]:
+    """The page, lines or sheet that a citation names, for reading next to the answer."""
+    file = await get_file(file_id, principal, resources)
+    if file["status"] != "ready":
+        raise HTTPException(404, "File not found")
+    try:
+        async with resources.services.store.open_local(file_id) as path:
+            found = await asyncio.to_thread(
+                read_source, path, file["kind"], file["details"], location
+            )
+    except FileNotFoundError as exc:  # deleted while we were reading
+        raise HTTPException(404, "File not found") from exc
+    if found is None:
+        raise HTTPException(404, "The file has no such place")
+    return {"name": file["name"]} | found
 
 
 @router.delete("/{file_id}", status_code=202)
