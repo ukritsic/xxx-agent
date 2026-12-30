@@ -12,7 +12,7 @@ from jsonschema import Draft202012Validator
 from mcp import Client
 from pydantic import BaseModel, ValidationError
 
-from agent_runtime.agent.use_case import ToolRef, UseCase
+from agent_runtime.agent.tools import ToolRef
 from shared.identity import Identity, sign
 
 log = logging.getLogger(__name__)
@@ -48,11 +48,9 @@ class _Bearer(httpx2.Auth):
 
 
 class ToolGateway:
-    def __init__(
-        self, use_case: UseCase, granted: Collection[str], servers: Mapping[str, str], secret: str
-    ):
-        """`granted` comes from the user's token. For this run, no other tool exists."""
-        self._refs = {ref.name: ref for ref in use_case.tools if ref.permission in granted}
+    def __init__(self, tools: Collection[ToolRef], servers: Mapping[str, str], secret: str):
+        """`tools` are the ones of this run. No other tool exists for it."""
+        self._refs = {ref.name: ref for ref in tools}
         self._servers = servers
         self._secret = secret
 

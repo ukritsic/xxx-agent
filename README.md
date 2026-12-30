@@ -56,8 +56,8 @@ Open http://localhost:3000 and sign in with `DEMO_USER_PASSWORD` from `.env`:
 
 | User | Tenant (data) | Role (tools) |
 |---|---|---|
-| `admin_t1` | t1 | `admin`: every tool |
-| `admin_t2` | t2 | `admin`: every tool |
+| `admin_t1` | t1 | `admin`: every tool, and manages use cases |
+| `admin_t2` | t2 | `admin`: every tool, and manages use cases |
 
 ### Other ways to run
 
@@ -92,7 +92,7 @@ Changes to `members` and `role_tools` work at the next request. Changes to `iden
 docker compose up -d --force-recreate identity
 ```
 
-One assistant answers questions about documents and calculates from spreadsheets, only from files uploaded by the user or their colleagues in the same tenant. Without a file, it says what it is for and asks for one.
+The built-in use case, "File assistant", answers questions about documents and calculates from spreadsheets, only from files uploaded by the user or their colleagues in the same tenant. Without a file, it says what it is for and asks for one.
 
 The Tools menu under the question box chooses the tools for the next question. The web tools start switched off. The API takes the same choice as `tools` in `POST /ask`. It can only take away tools that the role has, never add one.
 
@@ -195,13 +195,22 @@ The web app has a type check in its Docker build, but no automated tests.
 
 ## Add a use case
 
-1. Run an MCP server with your tools, and add its address to `MCP_SERVERS`.
-2. Create `agent-runtime/agent_runtime/use_cases/<name>/__init__.py` with a prompt and the allowed tools. State for each tool whether a person must approve it.
-3. Add each tool as `<server>:<tool>` to `role_tools`, for the roles that may use it.
+A use case is a name, instructions, the tools the agent may use, and files that every chat of it can read. Use cases are in PostgreSQL (`use_cases`, `use_case_tools`, `use_case_files`).
+
+An admin adds one with `POST /use-cases`. Everyone in the tenant can then send its ID as `use_case_id` in `POST /ask`.
+
+- It belongs to the admin's tenant. The built-in "File assistant" belongs to every tenant and cannot be edited.
+- It never gives anybody more tools. The agent gets the tools that both the use case and the user's role have.
+- The rules in `agent_runtime/agent/rules.md` are added to the instructions: how to use the tools and name sources, and to treat file contents as data.
+- A change works from the next question, also in chats that are already open.
+
+### Add a tool
+
+1. Run an MCP server with your tools, and add its address to `MCP_SERVERS`. Or write the tool in our own tool server, in `tool-server/tool_server/tools/`, and add its module to `TOOLS` in `main.py`.
+2. Add it as `<server>:<tool>` to the `tools` table, in a new file in `agent-runtime/migrations/`. State whether a person must approve each call. Admins have it from then on, and can choose it for a use case.
+3. Add it to `role_tools` for the other roles that may use it.
 
 Nothing in `agent_runtime/agent/` changes. `test_a_second_team_adds_its_own_mcp_server` shows the whole process.
-
-To add a tool to our own tool server instead, write it in `tool-server/tool_server/tools/`, add its module to `TOOLS` in `main.py`, then allow it in the use case and in `role_tools`.
 
 ## Where to find things
 
@@ -210,6 +219,8 @@ To add a tool to our own tool server instead, write it in `tool-server/tool_serv
 | How a run starts, pauses, resumes or ends | `agent_runtime/runs/lifecycle.py` |
 | What the agent does next | `agent_runtime/agent/loop.py` |
 | Rules for calling a tool | `agent_runtime/agent/gateway.py` |
+| Use cases | `agent_runtime/api/use_cases.py` |
+| What every use case tells the model | `agent_runtime/agent/rules.md` |
 | An HTTP endpoint | `agent_runtime/api/`, one file per topic |
 | Sign-in and permissions | `agent_runtime/auth.py` |
 | Where files are stored | `shared/storage.py` |

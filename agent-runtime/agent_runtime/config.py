@@ -20,7 +20,7 @@ class Settings(FileStoreSettings):
 
     search_url: str
     reports_url: str
-    # Tool servers by name, as JSON. A new team adds an entry here and a use-case folder.
+    # Tool servers by name, as JSON. A new team adds an entry here and its tools to the tools table.
     mcp_servers: dict[str, str]
 
     litellm_url: str  # without /v1

@@ -1,18 +1,16 @@
 """Builds the objects both processes share. The only place that picks implementations."""
 
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 import asyncpg
 
-from agent_runtime.agent.use_case import UseCase
 from agent_runtime.auth import OidcVerifier
 from agent_runtime.config import Settings
 from agent_runtime.models import build_model
 from agent_runtime.models.base import Model
-from agent_runtime.use_cases import discover
 from shared.db import open_database
 from shared.search import SearchClient
 from shared.storage import FileStore
@@ -33,7 +31,6 @@ class Resources:
     settings: Settings
     services: Services
     model: Model
-    use_cases: Mapping[str, UseCase]
 
 
 @asynccontextmanager
@@ -50,7 +47,7 @@ async def open_resources(
             store=FileStore(settings),
             oidc=OidcVerifier(settings.oidc_issuer, settings.oidc_audience, settings.oidc_jwks_url),
         )
-        yield Resources(settings, services, model or build_model(settings), discover())
+        yield Resources(settings, services, model or build_model(settings))
     finally:
         await search.close()
         await pool.close()

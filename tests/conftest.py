@@ -314,6 +314,7 @@ async def resources(settings, model):
     async with open_resources(settings, model) as opened:
         pool = opened.services.pool
         await pool.execute("TRUNCATE files, conversations, jobs, members CASCADE")
+        await pool.execute("DELETE FROM use_cases WHERE tenant_id IS NOT NULL")
         await pool.execute("DELETE FROM tools WHERE tool NOT LIKE 'files:%'")
         await pool.executemany("INSERT INTO members VALUES ($1, $2, $3)", MEMBERS)
         yield opened

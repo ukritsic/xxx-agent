@@ -17,8 +17,8 @@ class Rename(BaseModel):
 @router.get("/conversations")
 async def conversations(principal: PrincipalDep, resources: ResourcesDep) -> list[dict[str, Any]]:
     rows = await resources.services.pool.fetch(
-        "SELECT id, title, created_at FROM conversations WHERE tenant_id = $1 AND user_id = $2 "
-        "ORDER BY created_at DESC LIMIT 100",
+        "SELECT id, title, use_case_id, created_at FROM conversations "
+        "WHERE tenant_id = $1 AND user_id = $2 ORDER BY created_at DESC LIMIT 100",
         principal.tenant_id,
         principal.user_id,
     )
@@ -52,7 +52,7 @@ async def rename(
 ) -> dict[str, Any]:
     row = await resources.services.pool.fetchrow(
         "UPDATE conversations SET title = $4 WHERE id = $1 AND tenant_id = $2 AND user_id = $3 "
-        "RETURNING id, title, created_at",
+        "RETURNING id, title, use_case_id, created_at",
         conversation_id,
         principal.tenant_id,
         principal.user_id,

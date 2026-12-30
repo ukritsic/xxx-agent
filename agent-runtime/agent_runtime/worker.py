@@ -29,7 +29,7 @@ class Worker:
         self._ingestion = Ingestion(
             resources.services.store, resources.services.search, resources.settings.max_pages
         )
-        self._runner = AgentRunner(resources.model, resources.use_cases, resources.settings)
+        self._runner = AgentRunner(resources.model, resources.settings)
 
     async def run_forever(self) -> None:
         async with asyncio.TaskGroup() as group:

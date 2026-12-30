@@ -42,7 +42,7 @@ class Principal:
 
     @property
     def is_admin(self) -> bool:
-        """May use every tool, and delete any file of the tenant."""
+        """May use every tool, delete any file of the tenant, and manage its use cases."""
         return self.role == ADMIN
 
 
