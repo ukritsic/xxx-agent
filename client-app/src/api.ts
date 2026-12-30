@@ -10,6 +10,7 @@ export type FileInfo = {
 };
 export type Account = { tenant_id: string };
 export type Conversation = { id: string; title: string; created_at: string };
+/** `location` is a place in the file, or the address of a web page, which has no `file_id`. */
 export type Citation = {
   label: string;
   file_id: string;

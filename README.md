@@ -12,8 +12,8 @@ agent-runtime api ──> runtime-db <── agent-runtime worker
             ┌──────── MCP ─────────────┘       │      └── chat ─────┐
             ▼                                  │ index a file      ▼
        tool-server ────── search ─────> search-service ───────> LiteLLM *
-        │   │                                  │     embeddings
-        │   │                                  ▼
+        │   │   │                              │     embeddings
+        │   │   └──> web search *              ▼
         │   └──────> sandbox *              Qdrant
         ▼
   runtime-db (tools)               * given service, with a local stand-in
@@ -87,7 +87,7 @@ docker compose up -d --force-recreate identity
 
 One assistant answers questions about documents and calculates from spreadsheets, only from files uploaded by the user or their colleagues in the same tenant. Without a file, it says what it is for and asks for one.
 
-There are files to try in `samples/`. Ask "What are the total sales for Bangkok?", then "Please save that" to see an approval.
+There are files to try in `samples/`. Ask "What are the total sales for Bangkok?", then "Please save that" to see an approval. For the web, try "Search the web for laptop price". It returns made-up pages.
 
 The API is described at http://localhost:8000/docs. Keycloak's admin console is at http://localhost:8180 (user `admin`). If a port is taken, change it in `.env`.
 
@@ -195,7 +195,7 @@ To add a tool to our own tool server instead, write it in `tool-server/tool_serv
 | How a file is read | `agent_runtime/ingestion/` |
 | A tool | `tool_server/tools/` |
 | Who may call a tool or read a file | `tool_server/access.py` |
-| Calls to the sandbox | `tool_server/clients/` |
+| Calls to the sandbox and web search | `tool_server/clients/` |
 
 ## Not in this version
 

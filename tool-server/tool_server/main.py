@@ -16,9 +16,9 @@ from starlette.applications import Starlette
 from tool_server.access import SERVER_NAME, Access
 from tool_server.config import Settings
 from tool_server.deps import Deps, open_deps
-from tool_server.tools import documents, python, reports
+from tool_server.tools import documents, python, reports, web
 
-TOOLS = (documents, python, reports)
+TOOLS = (documents, python, web, reports)
 
 
 def create_app(settings: Settings) -> Starlette:

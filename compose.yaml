@@ -110,9 +110,11 @@ services:
       INTERNAL_TOKEN_SECRET: ${INTERNAL_TOKEN_SECRET}
       SEARCH_URL: http://search:8100
       SANDBOX_URL: http://sandbox:8400
-    networks: [services, runtime-data, file-data, sandbox]
+      WEB_SEARCH_URL: http://web-search:8300
+    networks: [services, runtime-data, file-data, sandbox, web]
     depends_on:
       sandbox: { condition: service_healthy }
+      web-search: { condition: service_healthy }
       runtime-db: { condition: service_healthy }
       file-store: { condition: service_healthy }
       search: { condition: service_healthy }

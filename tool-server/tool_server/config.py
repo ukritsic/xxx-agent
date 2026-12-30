@@ -11,3 +11,4 @@ class Settings(FileStoreSettings):
     internal_token_secret: SecretStr
     search_url: str
     sandbox_url: str
+    web_search_url: str

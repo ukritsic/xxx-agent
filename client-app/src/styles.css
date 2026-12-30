@@ -36,7 +36,7 @@ summary::-webkit-details-marker { display: none; }
 .pill { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 6px 14px; border-radius: 99px; background: var(--soft); color: var(--text); font-size: 13px; text-align: left; text-decoration: none; overflow-wrap: anywhere; }
 .pill > span { min-width: 0; }
 .pill .icon { width: 15px; height: 15px; }
-button.pill:hover { background: var(--active); }
+button.pill:hover, a.pill:hover { background: var(--active); }
 .round { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--strong); color: var(--on-strong); }
 
 .row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 6px 12px; border-radius: 10px; text-align: left; cursor: pointer; }

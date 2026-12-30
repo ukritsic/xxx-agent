@@ -86,7 +86,7 @@ print(bangkok["Amount (THB)"].sum(), len(bangkok), len(df))"""
 
 
 async def test_the_whole_flow_works_with_the_demo_model(settings, resources):
-    """No scripted model here: text, Excel and saving, through the fake LiteLLM."""
+    """No scripted model here: text, Excel, web and saving, through the fake LiteLLM."""
     demo = replace(resources, model=build_model(settings))
     task = asyncio.create_task(Worker(demo).run_forever())
     transport = httpx.ASGITransport(create_app(demo))
@@ -102,6 +102,9 @@ async def test_the_whole_flow_works_with_the_demo_model(settings, resources):
         assert "15 days" in done["answer"] and "handbook.txt, lines" in done["answer"]
         done, chat = await answer("Total amount for Bangkok?", sheet["id"])
         assert "130000" in done["answer"] and 'sheet "Sales"' in done["answer"]
+        done, _ = await answer("Search the web for laptop price", text["id"])
+        assert "25,000 THB" in done["answer"]
+        assert done["citations"][0]["location"] == "https://it-prices.example/laptops"
         waiting, _ = await answer("Save it", conversation_id=chat)
         assert "130000" in waiting["input"]["body"]
     task.cancel()

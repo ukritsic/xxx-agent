@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Api, RunEvent } from "./api";
+import type { Api, Citation, RunEvent } from "./api";
 import { Composer, type FileChoice } from "./Composer";
 import { Icon } from "./Icons";
 import { Markdown } from "./Markdown";
@@ -116,7 +116,7 @@ export function Chat(props: Props) {
                 <ul className="sources" aria-label="Sources">
                   {turn.citations.map((citation) => (
                     <li key={citation.label}>
-                      <span className="pill">{citation.label}</span>
+                      <SourcePill citation={citation} />
                     </li>
                   ))}
                 </ul>
@@ -147,6 +147,16 @@ export function Chat(props: Props) {
       consume(api.follow(current.runId!, current.lastEvent, abort.current!.signal)).catch(report);
     }
   }
+}
+
+function SourcePill({ citation }: { citation: Citation }) {
+  const { label, location } = citation;
+  if (!/^https?:\/\//i.test(location)) return <span className="pill">{label}</span>;
+  return (
+    <a className="pill" href={location} target="_blank" rel="noopener noreferrer">
+      <span>{label}</span> <Icon name="outside" />
+    </a>
+  );
 }
 
 type ItemProps = { item: Item; onDecide: (id: string, approved: boolean) => void };
