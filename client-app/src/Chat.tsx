@@ -1,0 +1,141 @@
+import { useEffect, useRef, useState } from "react";
+import type { Api, RunEvent } from "./api";
+import { Composer, type FileChoice } from "./Composer";
+import { Icon } from "./Icons";
+import { Markdown } from "./Markdown";
+import { toolName } from "./tools";
+import { applyEvent, type Item, newTurn, type Turn, turnsFrom } from "./turn";
+
+type Props = {
+  api: Api;
+  conversationId?: string;
+  tenant: string;
+  choice: FileChoice;
+  onStarted: (conversationId: string) => void;
+};
+
+
+export function Chat(props: Props) {
+  const { api, conversationId, tenant, choice, onStarted } = props;
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [question, setQuestion] = useState("");
+  const [error, setError] = useState("");
+  const abort = useRef<AbortController>(null);
+  const end = useRef<HTMLDivElement>(null);
+  const current = turns[turns.length - 1];
+  const busy = current !== undefined && current.state !== "done";
+
+  const replaceLast = (change: (turn: Turn) => Turn) =>
+    setTurns((all) => [...all.slice(0, -1), change(all[all.length - 1])]);
+
+  async function consume(events: AsyncGenerator<RunEvent>) {
+    for await (const event of events) {
+      if (event.type === "run_started") onStarted(event.data.conversation_id);
+      replaceLast((turn) => applyEvent(turn, event));
+    }
+  }
+
+  function report(problem: unknown) {
+    if (abort.current?.signal.aborted) return; // the user opened another chat
+    setError(problem instanceof Error ? problem.message : "Something went wrong");
+  }
+
+  async function open(id: string, signal: AbortSignal) {
+    const loaded = turnsFrom(await api.messages(id));
+    if (signal.aborted) return;
+    setTurns(loaded);
+    const last = loaded[loaded.length - 1];
+    if (last?.state === "running") await consume(api.follow(last.runId!, 0, signal));
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+    abort.current = controller;
+    if (conversationId) open(conversationId, controller.signal).catch(report);
+    return () => controller.abort();
+    // The parent remounts this component to open another chat.
+  }, []);
+
+  useEffect(() => {
+    // Braces matter: newer browsers return a promise here, and React would call it as cleanup.
+    end.current?.scrollIntoView({ block: "end" });
+  }, [turns]);
+
+  async function send() {
+    const text = question.trim();
+    setError("");
+    setQuestion("");
+    setTurns((all) => [...all, newTurn(text)]);
+    try {
+      const signal = abort.current!.signal;
+      await consume(api.ask(text, choice.picked, conversationId, signal));
+    } catch (problem) {
+      report(problem);
+      // Refused before it started: give the question back.
+      setTurns((all) => (all[all.length - 1]?.runId ? all : all.slice(0, -1)));
+      setQuestion(text);
+    }
+  }
+
+  const stoppable = busy && current.runId;
+  return (
+    <div className="desk">
+      <main className={turns.length || conversationId ? "chat" : "chat new"}>
+        <div className="turns">
+          {turns.map((turn, index) => (
+            <section key={index}>
+              <h2 className="question">{turn.question}</h2>
+              <div aria-live="polite">
+                {turn.items.map((item, i) => (
+                  <TurnItem key={i} item={item} />
+                ))}
+              </div>
+              {turn.state === "running" && <p className="working">Working…</p>}
+              {turn.citations.length > 0 && (
+                <ul className="sources" aria-label="Sources">
+                  {turn.citations.map((citation) => (
+                    <li key={citation.label}>
+                      <span className="pill">{citation.label}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          ))}
+          <div ref={end} />
+        </div>
+        {turns.length === 0 && !conversationId && <h1>What do you want to know?</h1>}
+        {error && <p className="error" role="alert">{error}</p>}
+        <Composer
+          tenant={tenant}
+          choice={choice}
+          isNewChat={!conversationId && turns.length === 0}
+          text={question}
+          onText={setQuestion}
+          busy={busy}
+          onSend={send}
+          onStop={stoppable ? () => api.cancel(current.runId!).catch(report) : undefined}
+        />
+      </main>
+    </div>
+  );
+}
+
+function TurnItem({ item }: { item: Item }) {
+  if (item.kind === "text") return <Markdown text={item.text} />;
+  const state = { running: "running…", ok: "", error: "failed" }[item.state];
+  const line = (
+    <>
+      {toolName(item.name)} {state}
+    </>
+  );
+  if (!item.note) return <p className="tool">{line}</p>;
+  return (
+    <details className="tool">
+      <summary>
+        {line} <Icon name="chevron" />
+      </summary>
+      {item.note}
+    </details>
+  );
+}
