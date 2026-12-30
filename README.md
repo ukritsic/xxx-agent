@@ -4,10 +4,19 @@ Customers sign in, upload documents, and ask questions about them. Answers strea
 
 ## Run
 
-There is nothing to start yet. This is the workspace: one lock file and one set of checks for five Python packages, `agent-runtime`, `tool-server`, `search-service`, `given-services` and `shared`. You need [uv](https://docs.astral.sh/uv/).
+The parts are built one by one, and cannot be started together yet. Their tests start everything they need. You need [uv](https://docs.astral.sh/uv/) and Docker.
 
 ```bash
-make lint
+make test
 ```
 
+The tests start Garage, and need no API key.
+
 `make` lists every command.
+
+## What is here
+
+| Folder | What it is |
+|---|---|
+| `file-store/` | The store for uploaded files in development: Garage, with one key that writes and one that only reads |
+| `shared/` | What the Python services agree on: file storage |
