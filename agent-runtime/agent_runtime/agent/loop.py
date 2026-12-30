@@ -9,9 +9,9 @@ import asyncio
 import logging
 import re
 import time
-from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import asyncpg
@@ -19,7 +19,7 @@ import asyncpg
 from agent_runtime.agent.context import build_messages, load_files
 from agent_runtime.agent.gateway import ToolGateway, ToolResult
 from agent_runtime.agent.token_buffer import Interrupted, TokenBuffer
-from agent_runtime.agent.use_case import ToolRef, UseCase
+from agent_runtime.agent.tools import ToolRef, load_tools
 from agent_runtime.config import Settings
 from agent_runtime.jobs import Lease
 from agent_runtime.models.base import (
@@ -37,23 +37,23 @@ from shared.identity import AllowedFile, Identity
 log = logging.getLogger(__name__)
 
 MODEL_RETRY_DELAYS_S = (1, 2, 4, 8)
+# They come after the instructions of every use case, whoever wrote those.
+RULES = Path(__file__).with_name("rules.md").read_text().strip()
 
 
 @dataclass(frozen=True)
 class AgentRunner:
     model: Model
-    use_cases: Mapping[str, UseCase]
     settings: Settings
 
     async def run(self, lease: Lease) -> None:
         run = await self._start(lease)
         if run is not None:
-            await _Execution(self, lease, run).loop()
+            await _Execution(self, lease, run, await self.gateway(lease.pool, run)).loop()
 
-    def gateway(self, run: asyncpg.Record) -> ToolGateway:
+    async def gateway(self, pool: asyncpg.Pool, run: asyncpg.Record) -> ToolGateway:
         return ToolGateway(
-            self.use_cases[run["use_case"]],
-            run["tools"],
+            await load_tools(pool, run["tools"]),
             self.settings.mcp_servers,
             self.settings.internal_token_secret.get_secret_value(),
         )
@@ -69,7 +69,8 @@ class AgentRunner:
             # A network call, so it happens before the transaction. The definitions are saved
             # with the run: a tool server deployed mid-run cannot change what the model was told.
             who = Identity(tenant_id=run["tenant_id"], user_id=run["user_id"], run_id=run["id"])
-            tools = await self.gateway(run).fetch_definitions(who)
+            gateway = await self.gateway(lease.pool, run)
+            tools = await gateway.fetch_definitions(who)
         async with lease.tx() as conn:
             run = await conn.fetchrow("SELECT * FROM runs WHERE id = $1", lease.ref_id)
             if run["status"] in lifecycle.TERMINAL:
@@ -77,8 +78,13 @@ class AgentRunner:
                 return None
             if run["context"] is None:
                 files = await load_files(conn, run["conversation_id"], run["tenant_id"])
+                instructions = await conn.fetchval(
+                    "SELECT u.instructions FROM use_cases u JOIN conversations c "
+                    "ON c.use_case_id = u.id WHERE c.id = $1",
+                    run["conversation_id"],
+                )
                 context = {
-                    "system": self.use_cases[run["use_case"]].prompt,
+                    "system": f"{instructions}\n\n{RULES}",
                     "tools": tools,
                     "messages": await build_messages(
                         conn, run["conversation_id"], files, {tool["name"] for tool in tools}
@@ -91,12 +97,14 @@ class AgentRunner:
 class _Execution:
     """One worker's turn at one run."""
 
-    def __init__(self, runner: AgentRunner, lease: Lease, run: asyncpg.Record):
+    def __init__(
+        self, runner: AgentRunner, lease: Lease, run: asyncpg.Record, gateway: ToolGateway
+    ):
         self.model = runner.model
         self.settings = runner.settings
         self.lease = lease
         self.run = run
-        self.gateway = runner.gateway(run)
+        self.gateway = gateway
         self.steps: list[dict[str, Any]] = []
 
     async def loop(self) -> None:

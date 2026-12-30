@@ -177,6 +177,17 @@ mark { padding: 3px 5px; border-radius: 6px; background: var(--mark); color: var
 .list li p { margin-top: 2px; font-size: 13px; }
 .list li button:not(.pill) { color: var(--quiet); font-size: 13px; }
 .list li button:not(.pill):hover { color: var(--text); text-decoration: underline; }
+.form > label { display: block; margin-top: 18px; font-weight: 500; }
+.form > label input, .form textarea { display: block; width: 100%; margin-top: 6px; padding: 10px 16px; border: 1px solid transparent; border-radius: 14px; background: var(--soft); font-weight: 400; }
+.form textarea { resize: vertical; }
+.form ::placeholder { color: var(--quiet); opacity: 1; }
+.form p { margin-top: 6px; font-size: 13px; }
+.form fieldset { min-width: 0; margin: 24px 0 0; padding: 0; border: 0; }
+.form legend { padding: 0; font-weight: 500; }
+.form [type="checkbox"] { flex: none; accent-color: var(--link); }
+.form .options { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); max-height: 260px; margin: 8px 0; overflow-y: auto; }
+.form footer { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 12px 18px; margin-top: 28px; }
+.form footer [role="status"] { flex: 1; min-width: 200px; font-size: 13px; }
 .report { margin-bottom: 8px; padding: 14px 18px; border-radius: 16px; background: var(--paper); }
 .report summary { display: flex; justify-content: space-between; gap: 16px; }
 .report .answer { margin-top: 14px; }
@@ -230,6 +241,7 @@ mark { padding: 3px 5px; border-radius: 6px; background: var(--mark); color: var
   .question { max-width: 88%; }
   .page { padding: 24px 18px; }
   .list li { flex-wrap: wrap; }
+  .form footer [role="status"] { flex-basis: 100%; }
 }
 @media (hover: none) { /* No hover to reveal the button, so always show it. */
   .item > .menu { opacity: 1; }

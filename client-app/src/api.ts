@@ -11,7 +11,20 @@ export type FileInfo = {
   can_delete: boolean;
 };
 export type Account = { tenant_id: string; role: string; tools: string[] };
-export type Conversation = { id: string; title: string; created_at: string };
+export type Conversation = {
+  id: string;
+  title: string;
+  use_case_id: string;
+  created_at: string;
+};
+/** What an admin fills in. Every chat of the use case has these tools and files. */
+export type UseCaseInput = {
+  name: string;
+  instructions: string;
+  tools: string[];
+  file_ids: string[];
+};
+export type UseCase = UseCaseInput & { id: string; built_in: boolean };
 /** `location` is a place in the file, or the address of a web page, which has no `file_id`. */
 export type Citation = {
   label: string;
@@ -65,13 +78,15 @@ export function createApi(token: () => string | undefined) {
 
   const get = async <T>(path: string, signal?: AbortSignal): Promise<T> =>
     (await request(path, { signal })).json();
-  const post = (path: string, body?: unknown, signal?: AbortSignal) =>
+  const send = (method: string, path: string, body?: unknown, signal?: AbortSignal) =>
     request(path, {
-      method: "POST",
+      method,
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body ?? {}),
       signal,
     });
+  const post = (path: string, body?: unknown, signal?: AbortSignal) =>
+    send("POST", path, body, signal);
 
   /** The run lives on the server, so a lost connection only means reading on from `last`. */
   async function* events(
@@ -106,12 +121,11 @@ export function createApi(token: () => string | undefined) {
     me: () => get<Account>("/me"),
     files: () => get<FileInfo[]>("/files"),
     conversations: () => get<Conversation[]>("/conversations"),
-    renameChat: (id: string, title: string) =>
-      request(`/conversations/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title }),
-      }),
+    /** The built-in one is always first. */
+    useCases: () => get<UseCase[]>("/use-cases"),
+    saveUseCase: (input: UseCaseInput, id?: string) =>
+      id ? send("PUT", `/use-cases/${id}`, input) : post("/use-cases", input),
+    renameChat: (id: string, title: string) => send("PATCH", `/conversations/${id}`, { title }),
     deleteChat: (id: string) => request(`/conversations/${id}`, { method: "DELETE" }),
     messages: (id: string) => get<Message[]>(`/conversations/${id}/messages`),
     reports: () => get<Report[]>("/reports"),
@@ -132,6 +146,7 @@ export function createApi(token: () => string | undefined) {
       question: string,
       fileIds: string[],
       conversationId: string | undefined,
+      useCaseId: string | undefined,
       tools: string[],
       signal: AbortSignal,
     ) => {
@@ -139,6 +154,7 @@ export function createApi(token: () => string | undefined) {
         question,
         file_ids: fileIds,
         conversation_id: conversationId,
+        use_case_id: useCaseId,
         tools,
       };
       return events(() => post("/ask", body, signal), signal);

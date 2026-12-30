@@ -1,12 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "react-oidc-context";
-import { type Account, type Conversation, createApi, type FileInfo, type Report } from "./api";
+import {
+  type Account,
+  type Conversation,
+  createApi,
+  type FileInfo,
+  type Report,
+  type UseCase,
+  type UseCaseInput,
+} from "./api";
 import { Chat } from "./Chat";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { FilesPage, ReportsPage } from "./Library";
 import { Sidebar, type View } from "./Sidebar";
+import { UseCasesPage } from "./UseCases";
 
 const PENDING = ["queued", "processing"];
+
+/** `useCaseId` is the choice for a new chat. Without one, it is the built-in use case. */
+type OpenChat = { key: number; id?: string; useCaseId?: string };
 
 /** What the user asked to delete, until they confirm or cancel. */
 type Deleting = { chat: Conversation } | { file: FileInfo };
@@ -22,7 +34,8 @@ export function Workspace() {
   const [picked, setPicked] = useState<string[]>([]);
   const [chats, setChats] = useState<Conversation[]>();
   const [reports, setReports] = useState<Report[]>([]);
-  const [chat, setChat] = useState<{ key: number; id?: string }>({ key: 0 });
+  const [useCases, setUseCases] = useState<UseCase[]>([]);
+  const [chat, setChat] = useState<OpenChat>({ key: 0 });
   const [view, setView] = useState<View>("chat");
   const [deleting, setDeleting] = useState<Deleting>();
   const [error, setError] = useState("");
@@ -32,13 +45,15 @@ export function Workspace() {
   const loadFiles = useCallback(() => api.files().then(setFiles).catch(fail), [api]);
   const loadChats = useCallback(() => api.conversations().then(setChats).catch(fail), [api]);
   const loadReports = useCallback(() => api.reports().then(setReports).catch(fail), [api]);
+  const loadUseCases = useCallback(() => api.useCases().then(setUseCases).catch(fail), [api]);
 
   useEffect(() => {
     api.me().then(setAccount).catch(fail);
     loadFiles();
     loadChats();
     loadReports();
-  }, [loadFiles, loadChats, loadReports]);
+    loadUseCases();
+  }, [loadFiles, loadChats, loadReports, loadUseCases]);
 
   useEffect(() => {
     if (!files.some((file) => PENDING.includes(file.status))) return;
@@ -46,7 +61,7 @@ export function Workspace() {
     return () => clearTimeout(timer);
   }, [files, loadFiles]);
 
-  async function upload(chosen: FileList, pick: boolean) {
+  async function upload(chosen: FileList): Promise<FileInfo[]> {
     setError("");
     const added: FileInfo[] = [];
     for (const file of chosen) {
@@ -54,8 +69,13 @@ export function Workspace() {
       if (info) added.push(info);
     }
     setFiles((all) => [...added, ...all]);
-    if (pick) setPicked((ids) => [...ids, ...added.map((file) => file.id)]);
     loadFiles();
+    return added;
+  }
+
+  async function saveUseCase(input: UseCaseInput, id?: string) {
+    await api.saveUseCase(input, id);
+    await loadUseCases();
   }
 
   async function remove(file: FileInfo) {
@@ -83,9 +103,9 @@ export function Workspace() {
     setView(next);
     setError("");
   };
-  const openChat = (id?: string, files: string[] = []) => {
+  const openChat = (id?: string, files: string[] = [], useCaseId?: string) => {
     setPicked(files);
-    setChat(({ key }) => ({ key: key + 1, id }));
+    setChat(({ key }) => ({ key: key + 1, id, useCaseId }));
     show("chat");
   };
   const toggle = (id: string) =>
@@ -99,6 +119,8 @@ export function Workspace() {
     isAdmin: account?.role === "admin",
     tools: account?.tools ?? [],
   };
+  const useCaseId = chats?.find((c) => c.id === chat.id)?.use_case_id ?? chat.useCaseId;
+  const useCase = useCases.find((u) => u.id === useCaseId) ?? (chat.id ? undefined : useCases[0]);
 
   return (
     <div className="layout">
@@ -122,16 +144,25 @@ export function Workspace() {
             key={chat.key}
             api={api}
             conversationId={chat.id}
-            tools={user.tools}
+            tools={user.tools.filter((tool) => useCase?.tools.includes(tool))}
             tenant={user.tenant}
             choice={{
               files,
               picked,
               onToggle: toggle,
-              onUpload: (chosen) => upload(chosen, true),
+              onUpload: async (chosen) => {
+                const added = await upload(chosen);
+                setPicked((ids) => [...ids, ...added.map((file) => file.id)]);
+              },
+            }}
+            useCase={{
+              all: useCases,
+              current: useCase,
+              onChoose: (useCaseId) => setChat((now) => ({ ...now, useCaseId })),
             }}
             onStarted={(id) => {
-              setChat(({ key }) => ({ key, id }));
+              // Kept until the list of chats says it, so the page does not change in between.
+              setChat(({ key }) => ({ key, id, useCaseId: useCase?.id }));
               loadChats();
             }}
             onFinished={loadReports}
@@ -140,12 +171,22 @@ export function Workspace() {
         {view === "files" && (
           <FilesPage
             files={files}
-            onUpload={(chosen) => upload(chosen, false)}
+            onUpload={upload}
             onAsk={(file) => openChat(undefined, [file.id])}
             onDelete={(file) => setDeleting({ file })}
           />
         )}
         {view === "reports" && <ReportsPage reports={reports} />}
+        {view === "use-cases" && user.isAdmin && (
+          <UseCasesPage
+            useCases={useCases}
+            tools={user.tools}
+            files={files}
+            onUpload={upload}
+            onSave={saveUseCase}
+            onChat={(chosen) => openChat(undefined, [], chosen.id)}
+          />
+        )}
       </div>
       {deleting && (
         <ConfirmDelete

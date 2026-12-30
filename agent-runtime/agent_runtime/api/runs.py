@@ -58,9 +58,7 @@ async def decide(
 ) -> dict:
     """Approve or reject a paused tool call. The run then continues in a worker."""
     async with resources.services.pool.acquire() as conn, conn.transaction():
-        status = await lifecycle.decide(
-            conn, run_id, approval_id, body.approved, principal, resources.use_cases
-        )
+        status = await lifecycle.decide(conn, run_id, approval_id, body.approved, principal)
     return {"approval_id": approval_id, "status": status}
 
 

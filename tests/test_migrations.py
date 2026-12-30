@@ -2,6 +2,7 @@
 
 import asyncpg
 
+from agent_runtime.runs.lifecycle import DEFAULT_USE_CASE
 from agent_runtime.services import MIGRATIONS
 
 STEPS = [path.read_text() for path in sorted(MIGRATIONS.glob("*.sql"))]
@@ -33,6 +34,12 @@ async def test_old_files_are_ingested_again(database_urls):
     for step in STEPS[3:6]:
         await conn.execute(step)
     await conn.execute("INSERT INTO members VALUES ('eve@t.example', 't', 'reader')")
+    await conn.execute(
+        """
+        INSERT INTO conversations (id, tenant_id, user_id, use_case, title)
+        VALUES (gen_random_uuid(), 't', 'u', 'file_assistant', 'An old chat')
+        """
+    )
     for step in STEPS[6:]:
         await conn.execute(step)
     found = await conn.fetch("SELECT capabilities FROM files ORDER BY name")
@@ -47,4 +54,9 @@ async def test_old_files_are_ingested_again(database_urls):
         ("admin_t2@t2.example", "admin"),
         ("eve@t.example", "reader"),
     ]
+    # An old chat goes on with the use case that was in code.
+    chat = await conn.fetchrow(
+        "SELECT c.title, u.id, u.name FROM conversations c JOIN use_cases u ON u.id = c.use_case_id"
+    )
+    assert tuple(chat) == ("An old chat", DEFAULT_USE_CASE, "File assistant")
     await conn.close()

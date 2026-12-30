@@ -12,18 +12,18 @@
 A change and its events are saved in one transaction, by whoever holds the run's row lock.
 """
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection
 from typing import Any
 from uuid import UUID, uuid4
 
 import asyncpg
 
 from agent_runtime import jobs
-from agent_runtime.agent.use_case import UseCase
 from agent_runtime.auth import Principal
 from agent_runtime.models.base import ToolCall
 from agent_runtime.runs import events
 
+DEFAULT_USE_CASE = UUID("00000000-0000-4000-8000-000000000001")  # built in, see 008_use_cases.sql
 TERMINAL = ("completed", "stopped_by_limit", "failed", "cancelled", "expired")
 
 NOTICES = {
@@ -51,47 +51,61 @@ class NotAllowed(Exception):
     """The user does not have the permission."""
 
 
-async def create(
-    conn: asyncpg.Connection,
-    principal: Principal,
-    question: str,
-    file_ids: Collection[UUID],
-    use_case: str,
-    conversation_id: UUID | None = None,
-) -> UUID:
-    """Save the question and queue a run for it. Without a conversation, start a new one."""
-    who = (principal.tenant_id, principal.user_id)
+async def require_ready_files(
+    conn: asyncpg.Connection, tenant_id: str, file_ids: Collection[UUID]
+) -> set[UUID]:
+    """The IDs without repeats. Raises unless each is a file of the tenant that can be used."""
     ids = set(file_ids)
     rows = await conn.fetch(
         "SELECT id, name, status FROM files WHERE id = ANY($1::uuid[]) AND tenant_id = $2 "
         "AND status <> 'deleted'",
         list(ids),
-        principal.tenant_id,
+        tenant_id,
     )
     if len(rows) != len(ids):
         raise NotFound("File not found")
     for row in rows:
         if row["status"] != "ready":
             raise Conflict(f"{row['name']} is not ready (status: {row['status']})")
+    return ids
+
+
+async def create(
+    conn: asyncpg.Connection,
+    principal: Principal,
+    question: str,
+    file_ids: Collection[UUID],
+    use_case_id: UUID,
+    conversation_id: UUID | None = None,
+) -> UUID:
+    """Save the question and queue a run for it. Without a conversation, start a new one."""
+    who = (principal.tenant_id, principal.user_id)
+    ids = await require_ready_files(conn, principal.tenant_id, file_ids)
 
     if conversation_id is None:
+        if not await conn.fetchval(
+            "SELECT 1 FROM use_cases WHERE id = $1 AND (tenant_id IS NULL OR tenant_id = $2)",
+            use_case_id,
+            principal.tenant_id,
+        ):
+            raise NotFound("Use case not found")
         conversation_id = uuid4()
         await conn.execute(
-            "INSERT INTO conversations (id, tenant_id, user_id, use_case, title) "
+            "INSERT INTO conversations (id, tenant_id, user_id, use_case_id, title) "
             "VALUES ($1, $2, $3, $4, $5)",
             conversation_id,
             *who,
-            use_case,
+            use_case_id,
             question.strip()[:80],
         )
     else:
-        use_case = await conn.fetchval(
-            "SELECT use_case FROM conversations WHERE id = $1 AND tenant_id = $2 AND user_id = $3 "
-            "FOR NO KEY UPDATE",
+        use_case_id = await conn.fetchval(
+            "SELECT use_case_id FROM conversations "
+            "WHERE id = $1 AND tenant_id = $2 AND user_id = $3 FOR NO KEY UPDATE",
             conversation_id,
             *who,
         )
-        if use_case is None:
+        if use_case_id is None:
             raise NotFound("Conversation not found")
 
     await conn.executemany(
@@ -100,14 +114,17 @@ async def create(
     )
     run_id = uuid4()
     try:
+        # The worker has no user token, so the run carries its tools: those of the use case that
+        # this user may use.
         await conn.execute(
-            "INSERT INTO runs (id, conversation_id, tenant_id, user_id, use_case, tools) "
-            "VALUES ($1, $2, $3, $4, $5, $6)",
+            "INSERT INTO runs (id, conversation_id, tenant_id, user_id, tools) "
+            "VALUES ($1, $2, $3, $4, ARRAY(SELECT tool FROM use_case_tools "
+            "WHERE use_case_id = $5 AND tool = ANY($6::text[]) ORDER BY tool))",
             run_id,
             conversation_id,
             *who,
-            use_case,
-            sorted(principal.tools),
+            use_case_id,
+            list(principal.tools),
         )
     except asyncpg.UniqueViolationError as exc:
         if exc.constraint_name != "one_active_run":
@@ -190,7 +207,6 @@ async def decide(
     approval_id: UUID,
     approved: bool,
     principal: Principal,
-    use_cases: Mapping[str, UseCase],
 ) -> str:
     """Approve or reject one call. After the last decision the run is queued again."""
     run = await owned(conn, run_id, principal, lock=True)
@@ -199,8 +215,7 @@ async def decide(
         tool = await conn.fetchval(
             "SELECT tool FROM approvals WHERE id = $1 AND run_id = $2", approval_id, run_id
         )
-        refs = use_cases[run["use_case"]].tools
-        if any(r.name == tool and r.permission not in principal.tools for r in refs):
+        if any(p.split(":")[1] == tool and p not in principal.tools for p in run["tools"]):
             raise NotAllowed(f"You no longer have permission to use {tool}")
     status = "approved" if approved else "rejected"
     decided = await conn.fetchval(

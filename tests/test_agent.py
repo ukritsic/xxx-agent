@@ -13,7 +13,6 @@ from mcp.server import MCPServer
 
 from agent_runtime import jobs
 from agent_runtime.agent import loop, token_buffer
-from agent_runtime.agent.use_case import ToolRef, UseCase
 from agent_runtime.jobs import LeaseLost
 from agent_runtime.main import create_app
 from agent_runtime.models import build_model
@@ -22,6 +21,7 @@ from agent_runtime.reindex import requeue
 from agent_runtime.worker import Worker
 from shared.identity import Identity
 from tests.conftest import (
+    ADMIN,
     ALICE,
     BOB,
     HANDBOOK,
@@ -605,7 +605,7 @@ async def test_bad_uploads_are_refused(client, running, settings):
 
 
 async def test_a_second_team_adds_its_own_mcp_server(client, running, model, resources, settings):
-    """Their server and their use case. Nothing in app/agent changes."""
+    """Their server, their tool and their use case. No code of ours changes."""
     theirs = MCPServer("weather")
 
     @theirs.tool()
@@ -622,19 +622,22 @@ async def test_a_second_team_adds_its_own_mcp_server(client, running, model, res
         """Published by the server but never allowed."""
         return "should not run"
 
-    ref = ToolRef("weather", "forecast", needs_approval=False, timeout_s=1)
-    resources.use_cases["weather"] = UseCase("weather", "You report weather.", (ref,))
+    pool = resources.services.pool
+    await pool.execute("INSERT INTO tools VALUES ('weather:forecast', false, 1)")
+    await pool.execute(
+        "INSERT INTO role_tools VALUES ('analyst', 'weather:forecast') ON CONFLICT DO NOTHING"
+    )
+    weather = {"name": "Weather", "instructions": "You report weather."}
+    created = await client.post(
+        "/use-cases", json=weather | {"tools": ["weather:forecast"]}, headers=ADMIN
+    )
     file = await upload(client, "handbook.txt", HANDBOOK.encode())
     model.script = [use("forecast", city="slow"), use("forecast", city="broken"),
                     use("forecast", town="x"), use("not_in_the_manifest"),
                     use("forecast", city="Bangkok"), say("Sunny")]  # fmt: skip
-    body = {"question": "?", "file_ids": [file["id"]], "use_case": "weather"}
+    body = {"question": "?", "file_ids": [file["id"]], "use_case_id": created.json()["id"]}
     async with serve(theirs.streamable_http_app(stateless_http=True)) as url:
         settings.mcp_servers["weather"] = f"{url}/mcp"
-        pool = resources.services.pool
-        await pool.execute(
-            "INSERT INTO role_tools VALUES ('analyst', 'weather:forecast') ON CONFLICT DO NOTHING"
-        )
         events = parse_sse((await client.post("/ask", json=body, headers=ALICE)).text)
 
     assert events[-1]["data"]["answer"] == "Sunny"

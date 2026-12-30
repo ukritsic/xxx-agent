@@ -16,7 +16,9 @@ class AskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=10_000)
     file_ids: list[UUID] = Field(default=[], max_length=20, description="Files to add to the chat")
     conversation_id: UUID | None = Field(default=None, description="Omit to start a new chat")
-    use_case: str = Field(default="file_assistant", description="Used when starting a new chat")
+    use_case_id: UUID = Field(
+        default=lifecycle.DEFAULT_USE_CASE, description="Used when starting a new chat"
+    )
     tools: list[str] | None = Field(
         default=None,
         description="Use only these tools for this question, such as files:run_python. "
@@ -34,13 +36,11 @@ async def ask(body: AskRequest, principal: PrincipalDep, resources: ResourcesDep
     if not body.question.strip():
         raise HTTPException(422, "The question is empty")
     # Without a file, the prompt has the model say what it is for and ask for one.
-    if body.conversation_id is None and body.use_case not in resources.use_cases:
-        raise HTTPException(422, "Unknown use case")
     if body.tools is not None:
         principal = replace(principal, tools=principal.tools & set(body.tools))
     pool = resources.services.pool
     async with pool.acquire() as conn, conn.transaction():
         run_id = await lifecycle.create(
-            conn, principal, body.question, body.file_ids, body.use_case, body.conversation_id
+            conn, principal, body.question, body.file_ids, body.use_case_id, body.conversation_id
         )
     return stream_run(pool, run_id, 0)

@@ -21,12 +21,17 @@ class FileRef:
 
 
 async def load_files(conn, conversation_id: UUID, tenant_id: str) -> list[FileRef]:
+    """The files added to the chat, and the ones its use case has now."""
     rows = await conn.fetch(
         """
         SELECT f.id, f.name, f.capabilities, f.details
-        FROM files f JOIN conversation_files cf ON cf.file_id = f.id
-        WHERE cf.conversation_id = $1 AND f.tenant_id = $2
-          AND f.status = 'ready'
+        FROM files f
+        WHERE f.tenant_id = $2 AND f.status = 'ready' AND f.id IN (
+            SELECT file_id FROM conversation_files WHERE conversation_id = $1
+            UNION
+            SELECT u.file_id FROM use_case_files u
+            JOIN conversations c ON c.use_case_id = u.use_case_id WHERE c.id = $1
+        )
         ORDER BY f.created_at, f.id
         """,
         conversation_id,

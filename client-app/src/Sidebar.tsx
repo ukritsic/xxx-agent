@@ -9,7 +9,7 @@ import { toolName } from "./tools";
 // Below this width the sidebar slides over the page. Same as in the CSS.
 const SMALL = "(max-width: 720px)";
 
-export type View = "chat" | "files" | "reports";
+export type View = "chat" | "files" | "reports" | "use-cases";
 
 type Props = {
   user: { name: string; tenant: string; isAdmin: boolean; tools: string[] };
@@ -113,6 +113,15 @@ export function Sidebar(props: Props) {
           >
             <Icon name="report" /> Reports
           </button>
+          {user.isAdmin && (
+            <button
+              className="row"
+              aria-current={view === "use-cases" ? "page" : undefined}
+              onClick={go(() => onView("use-cases"))}
+            >
+              <Icon name="target" /> Use cases
+            </button>
+          )}
         </div>
 
         <History
