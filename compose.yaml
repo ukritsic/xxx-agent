@@ -1,0 +1,212 @@
+x-healthcheck: &healthcheck
+  interval: 2s
+  timeout: 3s
+  retries: 60
+
+# To use another store, such as Google Cloud Storage, change these. See README.md.
+x-files: &files
+  FILES_ENDPOINT: http://file-store:3900
+  FILES_REGION: garage
+  FILES_BUCKET: files
+
+x-runtime: &runtime
+  build: { context: ., dockerfile: agent-runtime/Dockerfile }
+  image: file-agent/agent-runtime
+  restart: unless-stopped
+  environment:
+    <<: *files
+    FILES_KEY_ID: ${FILES_KEY_ID:?see .env.example}
+    FILES_KEY_SECRET: ${FILES_KEY_SECRET:?see .env.example}
+    DATABASE_URL: postgresql://runtime:${RUNTIME_DB_PASSWORD}@runtime-db/runtime
+    INTERNAL_TOKEN_SECRET: ${INTERNAL_TOKEN_SECRET:?copy .env.example to .env}
+    OIDC_ISSUER: http://localhost:${IDENTITY_PORT:-8180}/realms/file-agent
+    OIDC_JWKS_URL: http://identity:8080/realms/file-agent/protocol/openid-connect/certs
+    SEARCH_URL: http://search:8100
+    MCP_SERVERS: '{"files": "http://tools:9000/mcp"}'
+    LITELLM_URL: http://litellm:4000
+    LITELLM_KEY: ${LITELLM_MASTER_KEY:?copy .env.example to .env}
+    MODEL_NAME: ${MODEL_NAME:-deepseek-flash}
+
+services:
+  # What customers open: http://localhost:3000
+  client:
+    build: client-app
+    image: file-agent/client-app
+    restart: unless-stopped
+    environment:
+      IDENTITY_URL: http://localhost:${IDENTITY_PORT:-8180}
+    ports: ["127.0.0.1:${CLIENT_PORT:-3000}:8080"]
+    networks: [edge]
+    depends_on:
+      api: { condition: service_healthy }
+      identity: { condition: service_healthy }
+    healthcheck:
+      <<: *healthcheck
+      test: wget -qO /dev/null http://127.0.0.1:8080/config.json
+
+  # OpenID provider. Development mode: users are reloaded from identity/realm.json.
+  identity:
+    image: quay.io/keycloak/keycloak:26.8.4
+    command: start-dev --import-realm
+    environment:
+      KC_HOSTNAME: http://localhost:${IDENTITY_PORT:-8180}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HEALTH_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${IDENTITY_ADMIN_PASSWORD:?copy .env.example to .env}
+      DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD:?copy .env.example to .env}
+      CLIENT_URL: http://localhost:${CLIENT_PORT:-3000}
+    volumes:
+      - ./identity/realm.json:/opt/keycloak/data/import/realm.json:ro
+      # The login page looks like the web app, because it uses the same stylesheet.
+      - ./identity/theme/theme.properties:/opt/keycloak/themes/file-agent/login/theme.properties:ro
+      - ./identity/theme/template.ftl:/opt/keycloak/themes/file-agent/login/template.ftl:ro
+      - ./client-app/src/styles.css:/opt/keycloak/themes/file-agent/login/resources/css/app.css:ro
+    ports: ["127.0.0.1:${IDENTITY_PORT:-8180}:8080"]
+    networks: [edge]
+    healthcheck:
+      <<: *healthcheck
+      test:
+        - CMD
+        - bash
+        - -c
+        - exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\r\n\r\n' >&3 && [[ $$(cat <&3) == *'200 OK'* ]]
+
+  # agent-runtime, process 1: the public API
+  api:
+    <<: *runtime
+    ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
+    networks: [edge, services, runtime-data, file-data]
+    depends_on:
+      runtime-db: { condition: service_healthy }
+      file-store: { condition: service_healthy }
+    healthcheck:
+      <<: *healthcheck
+      test: python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz')"
+
+  # agent-runtime, process 2: the agent loop and file ingestion
+  worker:
+    <<: *runtime
+    command: python -m agent_runtime.worker
+    networks: [services, runtime-data, file-data]
+    depends_on:
+      runtime-db: { condition: service_healthy }
+      file-store: { condition: service_healthy }
+      tools: { condition: service_healthy }
+      search: { condition: service_healthy }
+      litellm: { condition: service_healthy }
+
+  # The agent's tools, over MCP.
+  tools:
+    build: { context: ., dockerfile: tool-server/Dockerfile }
+    image: file-agent/tool-server
+    restart: unless-stopped
+    environment:
+      INTERNAL_TOKEN_SECRET: ${INTERNAL_TOKEN_SECRET}
+      SEARCH_URL: http://search:8100
+    networks: [services]
+    depends_on:
+      search: { condition: service_healthy }
+    healthcheck:
+      <<: *healthcheck
+      test: python -c "import socket; socket.create_connection(('127.0.0.1', 9000), 2)"
+
+  # The only service that can reach Qdrant.
+  search:
+    build: { context: ., dockerfile: search-service/Dockerfile }
+    image: file-agent/search-service
+    restart: unless-stopped
+    environment:
+      QDRANT_URL: http://qdrant:6333
+      QDRANT_API_KEY: ${QDRANT_API_KEY:?copy .env.example to .env}
+      INTERNAL_TOKEN_SECRET: ${INTERNAL_TOKEN_SECRET}
+      LITELLM_URL: http://litellm:4000
+      LITELLM_KEY: ${LITELLM_MASTER_KEY}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
+      EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-}
+    networks: [services, search-data]
+    depends_on:
+      qdrant: { condition: service_healthy }
+      litellm: { condition: service_healthy }
+    healthcheck:
+      <<: *healthcheck
+      test: python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8100/healthz')"
+
+  # ---- Given services: what the company already has ----
+
+  # LLM gateway: every chat and embedding call. The only service with provider keys.
+  # Its models are set in given-services/llm_gateway/config.yaml, and their keys in .env there.
+  litellm:
+    image: ghcr.io/berriai/litellm:v1.114.2
+    command: [--config, /app/config.yaml, --port, "4000"]
+    restart: unless-stopped
+    env_file: given-services/llm_gateway/.env # provider keys
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
+      DISABLE_ADMIN_UI: "True" # it needs a database of its own
+    volumes:
+      - ./given-services/llm_gateway/config.yaml:/app/config.yaml:ro
+    networks: [services, internet]
+    healthcheck:
+      <<: *healthcheck
+      test: python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:4000/health/liveliness')"
+
+  # ---- Stores ----
+
+  runtime-db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: runtime
+      POSTGRES_PASSWORD: ${RUNTIME_DB_PASSWORD:?copy .env.example to .env}
+    volumes:
+      - runtime-db:/var/lib/postgresql/data
+    networks: [runtime-data]
+    healthcheck:
+      <<: *healthcheck
+      test: pg_isready -U runtime -h 127.0.0.1
+
+  # Uploaded files. Garage speaks the S3 API, as the store in production does.
+  file-store:
+    build: file-store
+    image: file-agent/file-store
+    restart: unless-stopped
+    environment:
+      FILES_BUCKET: files
+      FILES_KEY_ID: ${FILES_KEY_ID}
+      FILES_KEY_SECRET: ${FILES_KEY_SECRET}
+      FILES_READER_KEY_ID: ${FILES_READER_KEY_ID}
+      FILES_READER_KEY_SECRET: ${FILES_READER_KEY_SECRET}
+    volumes: [file-store:/var/lib/garage]
+    networks: [file-data]
+    healthcheck:
+      <<: *healthcheck
+      test: ready.sh
+
+  qdrant:
+    image: qdrant/qdrant:v1.21.0
+    environment:
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY}
+      QDRANT__TELEMETRY_DISABLED: "true"
+    volumes: [qdrant:/qdrant/storage]
+    networks: [search-data]
+    healthcheck:
+      <<: *healthcheck
+      test:
+        - CMD
+        - bash
+        - -c
+        - exec 3<>/dev/tcp/127.0.0.1/6333 && printf 'GET /readyz HTTP/1.0\r\n\r\n' >&3 && [[ $$(cat <&3) == *'200 OK'* ]]
+
+# Only edge and internet lead outside. A container on the others alone cannot call out.
+networks:
+  edge:
+  internet:
+  services: { internal: true }
+  runtime-data: { internal: true }
+  file-data: { internal: true }
+  search-data: { internal: true }
+
+volumes:
+  file-store:
+  runtime-db:
+  qdrant:

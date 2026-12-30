@@ -2,19 +2,22 @@
 
 Customers sign in, upload documents, and ask questions about them. Answers stream back with visible tool steps and name their source.
 
-## Run
-
-The parts are built one by one, and cannot be started together yet. Their tests start everything they need. You need [uv](https://docs.astral.sh/uv/) and Docker.
-
-```bash
-make test
 ```
+             sign in
+client-app ───────────> identity (OpenID, Keycloak)
+    │ access token
+    ▼
+agent-runtime api ──> runtime-db <── agent-runtime worker
+                                       │       │      │
+            ┌──────── MCP ─────────────┘       │      └── chat ─────┐
+            ▼                                  │ index a file      ▼
+       tool-server ────── search ─────> search-service ───────> LiteLLM *
+                                               │     embeddings
+                                               ▼
+                                            Qdrant
 
-The tests start PostgreSQL, Qdrant, Garage and the real services. They use a scripted chat model and simple fake embeddings, and need no API key. The web app has a type check in its Docker build, but no automated tests.
-
-`make` lists every command.
-
-## What is here
+* given service
+```
 
 | Folder | What it is |
 |---|---|
@@ -26,3 +29,178 @@ The tests start PostgreSQL, Qdrant, Garage and the real services. They use a scr
 | `file-store/` | The store for uploaded files in development: Garage, with one key that writes and one that only reads |
 | `identity/` | OpenID provider setup: the demo users, and the login page in the web app's look |
 | `shared/` | What the Python services agree on: signed identity, search client, file storage, database setup |
+
+Each service has its own Dockerfile. Each one that stores data has its own store and sets it up when it starts. Setup: `migrations/` for PostgreSQL, `prepare()` in `search_service/index.py` for Qdrant, and `file-store/start.sh` for the uploaded files. Services never import each other's code.
+
+## Run
+
+You need Docker.
+
+```bash
+make setup
+```
+
+This creates `.env` and `given-services/llm_gateway/.env` from their examples.
+
+In `.env`, change the passwords and secrets, and set the embedding model. Put your provider keys in `given-services/llm_gateway/.env` (see [Models](#models)). Then:
+
+```bash
+make up
+```
+
+Without `make`, use `docker compose up --build`.
+
+The first start takes a few minutes, because the LiteLLM image is about 3.7 GB.
+
+Open http://localhost:3000 and sign in with `DEMO_USER_PASSWORD` from `.env`:
+
+| User | Tenant (data) | Role (tools) |
+|---|---|---|
+| `admin_t1` | t1 | `analyst`: every tool |
+| `admin_t2` | t2 | `analyst`: every tool |
+
+### Other ways to run
+
+`make` lists every command. Each of these builds what changed and shows the open ports:
+
+| Command | What runs | Ports open on this machine |
+|---|---|---|
+| `make up` | Everything, as customers get it | Web app 3000, API 8000, Keycloak 8180 |
+| `make backend` | Everything except the web app | API 8000, Keycloak 8180 |
+
+`make down` stops everything and keeps the data. `make clean` also deletes the data, after asking.
+
+### Add a tenant or user
+
+1. **Sign-in:** create the user in Keycloak's admin console with an email, and switch "Email verified" on. To keep them after the container is recreated, add them to `users` in `identity/realm.json`, with an `id` that never changes, because files and chats belong to it.
+2. **Access:** add their email, in lowercase, to the `members` table. A tenant exists as soon as one member has it.
+
+```bash
+docker compose exec runtime-db psql -U runtime -c "INSERT INTO members (email, tenant_id, role) VALUES ('new@t1.example', 't1', 'reader')"
+```
+
+Changes to `members` and `role_tools` work at the next request. Changes to `identity/realm.json` need a reload, which signs everyone out:
+
+```bash
+docker compose up -d --force-recreate identity
+```
+
+One assistant answers questions about documents, only from files uploaded by the user or their colleagues in the same tenant. Without a file, it says what it is for and asks for one.
+
+There are files to try in `samples/`. Ask "How many days of annual leave do I get after 3 years?".
+
+The API is described at http://localhost:8000/docs. Keycloak's admin console is at http://localhost:8180 (user `admin`). If a port is taken, change it in `.env`.
+
+## Who may do what
+
+OpenID is used for authentication only. The access token proves who somebody is, by `sub` and verified email. It gives no permissions. Those are in PostgreSQL (`runtime-db`):
+
+| | Data | Tools |
+|---|---|---|
+| Table | `members`: email → `tenant_id` | `members`: email → `role`, then `role_tools`: role → tools, such as `files:search_document` |
+| Decides | Which files can be reached. Chats also need the user's ID | Which tools the agent may use for this user |
+| Checked by | API, tool server and search service, in every query | Runtime before each call, and the tool server again |
+
+Files are shared within a tenant: everyone in it can list, read and ask about them, but only the person who uploaded a file can delete it. Chats stay private to each user.
+
+Only an admin can change an email in Keycloak. Otherwise a user could switch to an address of another tenant.
+
+The model never sees or supplies any of these. The runtime signs them into a two-minute token for each internal call. A run keeps the tool permissions the user had when they asked.
+
+## Call the API without the web app
+
+`dev-cli` is a client for local use only.
+
+```bash
+export TOKEN=$(make -s token user=admin_t1)
+```
+
+```bash
+curl -s localhost:8000/files -H "Authorization: Bearer $TOKEN" -F file=@samples/handbook.pdf
+```
+
+```bash
+curl -N localhost:8000/ask -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"question": "How many days of annual leave do I get after 3 years?", "file_ids": ["<file id>"]}'
+```
+
+The token lasts five minutes.
+
+## How each file is used
+
+| File | What happens at upload | How questions are answered |
+|---|---|---|
+| PDF, TXT, MD | Split into chunks with their page or line numbers. Each chunk goes to Qdrant with a vector for its meaning and one for its words | `search_document`: Qdrant ranks by both and merges the two rankings |
+
+## Where files are stored
+
+Uploaded files are in a bucket, as `<file_id>/original`, and all access goes through `FileStore` in `shared/storage.py`. It uses the S3 API, so development and production run the same code. In development the bucket is in [Garage](https://garagehq.deuxfleurs.fr), a small open-source store. It runs as one node without copies, so it is not for production.
+
+To use Google Cloud Storage instead, change the settings of the API and worker:
+
+| Setting | Garage | Google Cloud Storage |
+|---|---|---|
+| `FILES_ENDPOINT` | `http://file-store:3900` | `https://storage.googleapis.com` |
+| `FILES_REGION` | `garage` | `auto` |
+| `FILES_BUCKET` | `files` | The name of your bucket |
+| `FILES_KEY_ID`, `FILES_KEY_SECRET` | From `.env` | An [HMAC key](https://docs.cloud.google.com/storage/docs/authentication/hmackeys) of a service account |
+
+Turn off soft delete on the bucket, or deleted files stay recoverable for days. The services also need a route to Google, which the closed networks in `compose.yaml` do not give them. This has not been tried against a real Google bucket yet.
+
+## Models
+
+All chat and embedding calls go through LiteLLM, the only service that holds provider keys.
+
+| File | What to set |
+|---|---|
+| `given-services/llm_gateway/config.yaml` | LiteLLM's own [config file](https://docs.litellm.ai/docs/proxy/configs): every model the system can use |
+| `given-services/llm_gateway/.env` | Provider keys |
+| `.env` | `MODEL_NAME` and `EMBEDDING_MODEL`: which of those models to use, by `model_name`. `EMBEDDING_DIMENSIONS`: the length of the embedding model's vectors |
+
+After changing them, run `docker compose up -d --force-recreate litellm search api worker`. With another chat model, set `input_price` and `output_price` in `agent_runtime/config.py` to its prices, because the cost limit of a run uses them.
+
+Each embedding model gets its own Qdrant collection.
+
+## Test
+
+You need [uv](https://docs.astral.sh/uv/) and Docker. The tests start PostgreSQL, Qdrant, Garage and the real services. They use a scripted chat model and simple fake embeddings, and need no API key.
+
+```bash
+make test
+```
+
+The web app has a type check in its Docker build, but no automated tests.
+
+## Add a use case
+
+1. Run an MCP server with your tools, and add its address to `MCP_SERVERS`.
+2. Create `agent-runtime/agent_runtime/use_cases/<name>/__init__.py` with a prompt and the allowed tools. State for each tool whether a person must approve it.
+3. Add each tool as `<server>:<tool>` to `role_tools`, for the roles that may use it.
+
+Nothing in `agent_runtime/agent/` changes. `test_a_second_team_adds_its_own_mcp_server` shows the whole process.
+
+To add a tool to our own tool server instead, write it in `tool-server/tool_server/tools/`, add its module to `TOOLS` in `main.py`, then allow it in the use case and in `role_tools`.
+
+## Where to find things
+
+| To change | Look in |
+|---|---|
+| How a run starts, pauses, resumes or ends | `agent_runtime/runs/lifecycle.py` |
+| What the agent does next | `agent_runtime/agent/loop.py` |
+| Rules for calling a tool | `agent_runtime/agent/gateway.py` |
+| An HTTP endpoint | `agent_runtime/api/`, one file per topic |
+| Sign-in and permissions | `agent_runtime/auth.py` |
+| Where files are stored | `shared/storage.py` |
+| How a file is read | `agent_runtime/ingestion/` |
+| A tool | `tool_server/tools/` |
+| Who may call a tool or read a file | `tool_server/access.py` |
+
+## Not in this version
+
+- A production identity setup. Keycloak runs in development mode and reloads its users from `identity/realm.json` whenever its container is recreated.
+- Private files. Everything uploaded is visible to the whole tenant.
+- OCR for scanned PDFs, and Word and PowerPoint files. Scanned PDFs are refused with a clear message.
+- Monthly spending caps. Each run has step, time and cost limits.
+- Row-level security. Every query filters by tenant, and by user where data is private, in code.
+- Separate keys for each service. All internal calls are signed with one shared secret.
+- Sub-agents and long-term memory.
