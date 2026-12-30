@@ -3,11 +3,12 @@
 import io
 from uuid import uuid4
 
+import httpx
 import pytest
 from fastapi import FastAPI, Response
 
 from shared.storage import FileStore, FileStoreError, FileStoreSettings
-from tests.conftest import serve
+from tests.conftest import ALICE, HANDBOOK, serve
 
 
 def store(settings: dict, **changes) -> FileStore:
@@ -59,3 +60,24 @@ async def test_deleting_a_missing_file_is_fine_when_the_store_reports_it(file_st
 
     async with serve(app) as url:
         await store(file_store["writer"], files_endpoint=url).delete(uuid4())
+
+
+async def test_an_upload_fails_cleanly_when_the_store_is_down(
+    client, resources, file_store, monkeypatch
+):
+    down = store(file_store["writer"], files_endpoint="http://127.0.0.1:1")
+    monkeypatch.setattr(resources.services.store, "_s3", down._s3)
+    reply: httpx.Response = await client.post(
+        "/files", files={"file": ("handbook.txt", HANDBOOK.encode())}, headers=ALICE
+    )
+    assert reply.status_code == 503
+    assert await resources.services.pool.fetchval("SELECT count(*) FROM files") == 0
+
+
+async def test_a_refused_file_is_never_stored(client, resources, monkeypatch):
+    async def unexpected(*_):
+        raise AssertionError("stored")
+
+    monkeypatch.setattr(type(resources.services.store), "save", unexpected)
+    reply = await client.post("/files", files={"file": ("a.pdf", b"not a pdf")}, headers=ALICE)
+    assert reply.status_code == 415
