@@ -1,6 +1,6 @@
 """The MCP server that holds the agent's tools. It runs in its own container.
 
-It cannot reach the runtime database or Qdrant.
+It cannot reach the runtime database or Qdrant, and it mounts uploaded files read-only.
 To add a tool, write it in tools/ and add its module to TOOLS.
 """
 
@@ -16,9 +16,9 @@ from starlette.applications import Starlette
 from tool_server.access import SERVER_NAME, Access
 from tool_server.config import Settings
 from tool_server.deps import Deps, open_deps
-from tool_server.tools import documents
+from tool_server.tools import documents, python
 
-TOOLS = (documents,)
+TOOLS = (documents, python)
 
 
 def create_app(settings: Settings) -> Starlette:

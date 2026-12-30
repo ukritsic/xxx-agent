@@ -3,7 +3,7 @@ import type { FileInfo } from "./api";
 import { Icon } from "./Icons";
 import { Menu } from "./Menu";
 
-export const ACCEPTED = ".pdf,.txt,.md";
+export const ACCEPTED = ".pdf,.txt,.md,.xlsx,.csv";
 
 export type FileChoice = {
   files: FileInfo[];

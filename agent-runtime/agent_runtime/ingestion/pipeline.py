@@ -5,11 +5,12 @@ import logging
 from pathlib import Path
 
 from agent_runtime.ingestion.errors import IngestError
+from agent_runtime.ingestion.spreadsheet import describe_csv, describe_excel
 from agent_runtime.ingestion.text import parse_pdf, parse_text
 from agent_runtime.jobs import Lease
 from shared.identity import Identity
 from shared.search import SearchClient
-from shared.storage import FileStore
+from shared.storage import FileStore, sandbox_name
 
 log = logging.getLogger(__name__)
 
@@ -53,6 +54,11 @@ class Ingestion:
             return await self._read(file, path)
 
     async def _read(self, file, path: Path) -> tuple[list[str], dict]:
+        if file["kind"] in ("excel", "csv"):
+            # Only the layout is kept. The cells stay in the file, and the sandbox reads them.
+            describe = describe_excel if file["kind"] == "excel" else describe_csv
+            name = sandbox_name(file["id"], file["name"])
+            return ["run_python"], await asyncio.to_thread(describe, path, name)
         if file["kind"] == "pdf":
             chunks, details = await asyncio.to_thread(parse_pdf, path, self._max_pages)
         else:

@@ -37,7 +37,13 @@ from tool_server.main import create_app as create_tool_server
 SECRET = "test-secret-that-is-long-enough-for-hs256"  # not a real secret
 ISSUER = "http://identity.test/realms/file-agent"
 LITELLM_KEY = "test-litellm-key"  # not a real secret
-ALL_TOOLS = [f"files:{t}" for t in ("search_document",)]
+ALL_TOOLS = [
+    f"files:{t}"
+    for t in (
+        "search_document",
+        "run_python",
+    )
+]
 SIGNING_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
 
@@ -62,6 +68,7 @@ def signed_in(**claims: Any) -> dict[str, str]:
 ALICE = signed_in()
 BOB = signed_in(sub="bob", email="bob@globex.example")
 CAROL = signed_in(sub="carol", email="carol@acme.example")  # Alice's colleague
+READER = signed_in(email="carol@acme.example")  # Alice's ID with a role that may only search
 
 MEMBERS = [
     ("alice@acme.example", "acme", "analyst"),
@@ -241,10 +248,12 @@ async def search_url(qdrant_url, litellm_url):
 
 
 @pytest.fixture
-async def tool_server_url(search_url):
+async def tool_server_url(search_url, sandbox_url, file_store):
     settings = ToolSettings(
         internal_token_secret=SECRET,
         search_url=search_url,
+        sandbox_url=sandbox_url,
+        **file_store["reader"],
     )
     async with serve(create_tool_server(settings)) as url:
         yield url

@@ -35,7 +35,7 @@ export function FilesPage({ files, onUpload, onAsk, onDelete }: FilesProps) {
         />
       </header>
       {files.length === 0 && (
-        <p className="quiet">No files yet. Upload a PDF or text file.</p>
+        <p className="quiet">No files yet. Upload a PDF, text, Excel or CSV file.</p>
       )}
       <ul className="list">
         {files.map((file) => (
