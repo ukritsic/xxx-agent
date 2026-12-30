@@ -8,6 +8,13 @@ from pydantic_settings import BaseSettings
 class Settings(BaseSettings):
     """Read from the environment. Secrets have no default."""
 
+    database_url: SecretStr
+
+    # The issuer is the address browsers use. The keys are read over the internal network.
+    oidc_issuer: str
+    oidc_jwks_url: str
+    oidc_audience: str = "agent-runtime"
+
     litellm_url: str  # without /v1
     litellm_key: SecretStr
     # A model LiteLLM offers: given-services/llm_gateway/config.yaml

@@ -1,0 +1,70 @@
+"""OpenID proves who somebody is. The members and role_tools tables say what they may do."""
+
+import time
+
+import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+from tests.conftest import (
+    ALICE,
+    signed_in,
+    user_token,
+)
+
+OTHER_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+
+@pytest.mark.parametrize(
+    ("token", "status"),
+    [
+        ("nonsense", 401),
+        (user_token(exp=int(time.time()) - 60), 401),
+        (user_token(exp=None), 401),
+        (user_token(aud="client-app"), 401),  # an ID token, or one for another API
+        (user_token(iss="http://evil.test"), 401),
+        (user_token(key=OTHER_KEY), 401),
+        (user_token(key="x" * 32, algorithm="HS256"), 401),
+        (user_token(email=None), 403),
+        (user_token(email="stranger@acme.example"), 403),
+        (user_token(email_verified=False), 403),
+        (user_token(email_verified="true"), 403),
+        (user_token(email="stranger@acme.example", tenant_id="acme", tools=["x"]), 403),
+        (user_token(email="Alice@ACME.example"), 200),
+        (user_token(), 200),
+    ],
+    ids=[
+        "garbage",
+        "expired",
+        "no expiry",
+        "audience",
+        "issuer",
+        "forged",
+        "hs256",
+        "no email",
+        "not a member",
+        "email not verified",
+        "verified is not true",
+        "claims give no access",
+        "capital letters",
+        "ok",
+    ],
+)
+async def test_only_a_genuine_token_with_a_tenant_is_accepted(client, token, status):
+    response = await client.get("/files", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == status
+
+
+async def test_identity_provider_outage_is_not_reported_as_a_bad_token(client, resources):
+    resources.services.oidc._keys.uri = "http://127.0.0.1:9/certs"
+    assert (await client.get("/files", headers=ALICE)).status_code == 503
+
+
+async def test_access_changes_in_the_table_work_at_once(client, resources):
+    token = signed_in(sub="new", email="new@acme.example")
+    assert (await client.get("/me", headers=token)).status_code == 403
+    pool = resources.services.pool
+    await pool.execute("INSERT INTO members VALUES ('new@acme.example', 'acme', 'reader')")
+    me = (await client.get("/me", headers=token)).json()
+    assert me == {"tenant_id": "acme", "tools": ["files:search_document"]}
+    await pool.execute("DELETE FROM members WHERE email = 'new@acme.example'")
+    assert (await client.get("/me", headers=token)).status_code == 403
