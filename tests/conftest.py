@@ -24,10 +24,13 @@ from agent_runtime.worker import Worker
 from search_service.config import Settings as SearchSettings
 from search_service.main import create_app as create_search_service
 from tests import fake_models
+from tool_server.config import Settings as ToolSettings
+from tool_server.main import create_app as create_tool_server
 
 SECRET = "test-secret-that-is-long-enough-for-hs256"  # not a real secret
 ISSUER = "http://identity.test/realms/file-agent"
 LITELLM_KEY = "test-litellm-key"  # not a real secret
+ALL_TOOLS = [f"files:{t}" for t in ("search_document",)]
 SIGNING_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
 
@@ -164,6 +167,16 @@ async def search_url(qdrant_url, litellm_url):
         embedding_dimensions=fake_models.DIMENSIONS,
     )
     async with serve(create_search_service(settings)) as url:  # file IDs are new in every test
+        yield url
+
+
+@pytest.fixture
+async def tool_server_url(search_url):
+    settings = ToolSettings(
+        internal_token_secret=SECRET,
+        search_url=search_url,
+    )
+    async with serve(create_tool_server(settings)) as url:
         yield url
 
 
