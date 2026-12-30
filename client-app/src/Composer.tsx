@@ -2,6 +2,7 @@ import { type KeyboardEvent, useLayoutEffect, useRef } from "react";
 import type { FileInfo } from "./api";
 import { Icon } from "./Icons";
 import { Menu } from "./Menu";
+import { toolName } from "./tools";
 
 export const ACCEPTED = ".pdf,.txt,.md,.xlsx,.csv";
 
@@ -16,6 +17,9 @@ type Props = {
   tenant: string;
   choice: FileChoice;
   isNewChat: boolean;
+  tools: string[];
+  toolsOff: string[];
+  onTool: (tool: string) => void;
   text: string;
   onText: (text: string) => void;
   busy: boolean;
@@ -24,7 +28,8 @@ type Props = {
 };
 
 export function Composer(props: Props) {
-  const { tenant, choice, isNewChat, text, onText, busy, onSend, onStop } = props;
+  const { tenant, choice, isNewChat, tools, toolsOff, onTool } = props;
+  const { text, onText, busy, onSend, onStop } = props;
   const box = useRef<HTMLTextAreaElement>(null);
   const upload = useRef<HTMLInputElement>(null);
   const picked = choice.files.filter((file) => choice.picked.includes(file.id));
@@ -43,6 +48,8 @@ export function Composer(props: Props) {
     event.preventDefault();
     if (canSend) onSend();
   }
+
+  const toolsOn = tools.filter((tool) => !toolsOff.includes(tool)).length;
 
   let hint = "";
   if (failed) hint = `${failed.name}: ${failed.error ?? "could not be read"}`;
@@ -102,6 +109,28 @@ export function Composer(props: Props) {
         )}
       </div>
       <div className="context">
+        {tools.length > 0 && (
+          <Menu
+            label={`Tools: ${toolsOn} of ${tools.length} on`}
+            button={
+              <>
+                Tools {toolsOn}/{tools.length} <Icon name="chevron" />
+              </>
+            }
+          >
+            <p className="quiet">Tools for your next question</p>
+            {tools.map((tool) => (
+              <label key={tool} className="row">
+                <input
+                  type="checkbox"
+                  checked={!toolsOff.includes(tool)}
+                  onChange={() => onTool(tool)}
+                />
+                <span>{toolName(tool.split(":").pop()!)}</span>
+              </label>
+            ))}
+          </Menu>
+        )}
         {picked.map((file) => (
           <span key={file.id}>
             <Icon name="file" /> {file.name}

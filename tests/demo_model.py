@@ -35,6 +35,8 @@ def _first_step(content: str, history: list[dict[str, Any]], tools: list[str]) -
     previous = next((m["content"] for m in reversed(history) if m["role"] == "assistant"), "")
     if "save_report" in tools and previous and re.search(r"\bsave\b|บันทึก", question, re.I):
         return _call("save_report", title="Saved answer", body=previous)
+    if "web_search" in tools and re.search(r"\bweb\b|internet|online|เว็บ", question, re.I):
+        return _call("web_search", query=question)
 
     sheets = [f for f in files if "run_python" in f["use_tools"]]
     documents = [f for f in files if "search_document" in f["use_tools"]]
@@ -56,6 +58,12 @@ def _after_tool(call: Block, result: str, tools: list[str]) -> Block:
     data = json.loads(result)
     if call["name"] == "run_python":
         return _text(f"{data['output'].strip()} (Source: {'; '.join(data['sources'])})")
+    if call["name"] == "web_search":
+        if not data["results"] or "web_fetch" not in tools:
+            return _text("I found nothing about that on the web.")
+        return _call("web_fetch", url=data["results"][0]["url"])
+    if call["name"] == "web_fetch":
+        return _text(f"{data['text'].splitlines()[0]} (Source: {data['source']})")
     if not data["passages"]:
         return _text("I could not find anything about that in the document.")
     # The line closest to the question, taken from the best passage.

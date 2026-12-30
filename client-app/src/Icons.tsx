@@ -12,7 +12,9 @@ const PATHS = {
   send: "M12 19V5M6 11l6-6 6 6",
   stop: "M8 8h8v8H8z",
   close: "M7 7l10 10M17 7 7 17",
+  outside: "M8 16 17 7M9 7h8v8",
   company: "M5 21V4h9v17M14 9h5v12M3 21h18M8 8h3M8 12h3M8 16h3",
+  check: "m5 12 5 5 9-10",
 };
 
 export function Icon({ name }: { name: keyof typeof PATHS }) {

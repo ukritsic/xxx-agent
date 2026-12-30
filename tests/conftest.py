@@ -33,6 +33,8 @@ from search_service.main import create_app as create_search_service
 from tests import demo_model, fake_models
 from tool_server.config import Settings as ToolSettings
 from tool_server.main import create_app as create_tool_server
+from web_search.main import Settings as WebSettings
+from web_search.main import create_app as create_web_search
 
 SECRET = "test-secret-that-is-long-enough-for-hs256"  # not a real secret
 ISSUER = "http://identity.test/realms/file-agent"
@@ -42,6 +44,8 @@ ALL_TOOLS = [
     for t in (
         "search_document",
         "run_python",
+        "web_search",
+        "web_fetch",
         "save_report",
     )
 ]
@@ -205,6 +209,12 @@ async def sandbox_url():
 
 
 @pytest.fixture(scope="session")
+async def web_url():
+    async with serve(create_web_search(WebSettings(web_delay_s=0))) as url:
+        yield url
+
+
+@pytest.fixture(scope="session")
 def qdrant_url():
     ready = HttpWaitStrategy(6333, "/readyz").for_status_code(200)
     server = DockerContainer("qdrant/qdrant:v1.21.0").with_exposed_ports(6333)
@@ -257,12 +267,13 @@ async def search_url(qdrant_url, litellm_url):
 
 
 @pytest.fixture
-async def tool_server_url(database_urls, search_url, sandbox_url, file_store):
+async def tool_server_url(database_urls, search_url, sandbox_url, web_url, file_store):
     settings = ToolSettings(
         database_url=database_urls["tools"],
         internal_token_secret=SECRET,
         search_url=search_url,
         sandbox_url=sandbox_url,
+        web_search_url=web_url,
         **file_store["reader"],
     )
     async with serve(create_tool_server(settings)) as url:

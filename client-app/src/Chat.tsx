@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Api, RunEvent } from "./api";
+import type { Api, Citation, RunEvent } from "./api";
 import { Composer, type FileChoice } from "./Composer";
 import { Icon } from "./Icons";
 import { Markdown } from "./Markdown";
@@ -9,15 +9,19 @@ import { applyEvent, type Item, newTurn, type Turn, turnsFrom } from "./turn";
 type Props = {
   api: Api;
   conversationId?: string;
+  tools: string[];
   tenant: string;
   choice: FileChoice;
   onStarted: (conversationId: string) => void;
   onFinished: () => void;
 };
 
+// Off until the user switches them on: answers come from the files.
+const WEB_TOOLS = ["files:web_search", "files:web_fetch"];
 
 export function Chat(props: Props) {
-  const { api, conversationId, tenant, choice, onStarted, onFinished } = props;
+  const { api, conversationId, tools, tenant, choice, onStarted, onFinished } = props;
+  const [toolsOff, setToolsOff] = useState(WEB_TOOLS);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [question, setQuestion] = useState("");
   const [error, setError] = useState("");
@@ -69,8 +73,9 @@ export function Chat(props: Props) {
     setQuestion("");
     setTurns((all) => [...all, newTurn(text)]);
     try {
+      const chosen = tools.filter((tool) => !toolsOff.includes(tool));
       const signal = abort.current!.signal;
-      await consume(api.ask(text, choice.picked, conversationId, signal));
+      await consume(api.ask(text, choice.picked, conversationId, chosen, signal));
     } catch (problem) {
       report(problem);
       // Refused before it started: give the question back.
@@ -116,7 +121,7 @@ export function Chat(props: Props) {
                 <ul className="sources" aria-label="Sources">
                   {turn.citations.map((citation) => (
                     <li key={citation.label}>
-                      <span className="pill">{citation.label}</span>
+                      <SourcePill citation={citation} />
                     </li>
                   ))}
                 </ul>
@@ -131,6 +136,13 @@ export function Chat(props: Props) {
           tenant={tenant}
           choice={choice}
           isNewChat={!conversationId && turns.length === 0}
+          tools={tools}
+          toolsOff={toolsOff}
+          onTool={(tool) =>
+            setToolsOff((off) =>
+              off.includes(tool) ? off.filter((name) => name !== tool) : [...off, tool],
+            )
+          }
           text={question}
           onText={setQuestion}
           busy={busy}
@@ -147,6 +159,16 @@ export function Chat(props: Props) {
       consume(api.follow(current.runId!, current.lastEvent, abort.current!.signal)).catch(report);
     }
   }
+}
+
+function SourcePill({ citation }: { citation: Citation }) {
+  const { label, location } = citation;
+  if (!/^https?:\/\//i.test(location)) return <span className="pill">{label}</span>;
+  return (
+    <a className="pill" href={location} target="_blank" rel="noopener noreferrer">
+      <span>{label}</span> <Icon name="outside" />
+    </a>
+  );
 }
 
 type ItemProps = { item: Item; onDecide: (id: string, approved: boolean) => void };

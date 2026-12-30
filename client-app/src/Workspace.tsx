@@ -96,6 +96,7 @@ export function Workspace() {
   const user = {
     name: profile.name ?? "User",
     tenant: account?.tenant_id ?? "",
+    tools: account?.tools ?? [],
   };
 
   return (
@@ -120,6 +121,7 @@ export function Workspace() {
             key={chat.key}
             api={api}
             conversationId={chat.id}
+            tools={user.tools}
             tenant={user.tenant}
             choice={{
               files,

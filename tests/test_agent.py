@@ -86,7 +86,7 @@ print(bangkok["Amount (THB)"].sum(), len(bangkok), len(df))"""
 
 
 async def test_the_whole_flow_works_with_the_demo_model(settings, resources):
-    """No scripted model here: text, Excel and saving, through the fake LiteLLM."""
+    """No scripted model here: text, Excel, web and saving, through the fake LiteLLM."""
     demo = replace(resources, model=build_model(settings))
     task = asyncio.create_task(Worker(demo).run_forever())
     transport = httpx.ASGITransport(create_app(demo))
@@ -102,6 +102,9 @@ async def test_the_whole_flow_works_with_the_demo_model(settings, resources):
         assert "15 days" in done["answer"] and "handbook.txt, lines" in done["answer"]
         done, chat = await answer("Total amount for Bangkok?", sheet["id"])
         assert "130000" in done["answer"] and 'sheet "Sales"' in done["answer"]
+        done, _ = await answer("Search the web for laptop price", text["id"])
+        assert "25,000 THB" in done["answer"]
+        assert done["citations"][0]["location"] == "https://it-prices.example/laptops"
         waiting, _ = await answer("Save it", conversation_id=chat)
         assert "130000" in waiting["input"]["body"]
     task.cancel()
@@ -556,3 +559,20 @@ async def test_a_chat_can_start_without_a_file(client, running, model):
     model.script = [say("Please add a file")]
     assert (await ask(client, "Hello"))[-1]["data"]["answer"] == "Please add a file"
     assert model.requests[0][-1]["content"].startswith("<files>\n[]\n</files>")
+
+
+async def test_the_user_can_switch_tools_off_but_never_add_one(client, running, model, resources):
+    async def offered(chosen):
+        model.script = [use("search_document", query="x", file_ids=[]), say("Done")]
+        body = {"question": "?", "tools": chosen}
+        events = parse_sse((await client.post("/ask", json=body, headers=ALICE)).text)
+        run_id = events[0]["data"]["run_id"]
+        context = await resources.services.pool.fetchval(
+            "SELECT context FROM runs WHERE id = $1", run_id
+        )
+        return {tool["name"] for tool in context["tools"]}
+
+    assert await offered(["files:save_report", "files:made_up"]) == {"save_report"}
+    # The model asks for the tool anyway, and it does not run.
+    assert model.last_tool_result()["content"].startswith("UNKNOWN_TOOL")
+    assert await offered([]) == set()

@@ -36,7 +36,7 @@ summary::-webkit-details-marker { display: none; }
 .pill { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 6px 14px; border-radius: 99px; background: var(--soft); color: var(--text); font-size: 13px; text-align: left; text-decoration: none; overflow-wrap: anywhere; }
 .pill > span { min-width: 0; }
 .pill .icon { width: 15px; height: 15px; }
-button.pill:hover { background: var(--active); }
+button.pill:hover, a.pill:hover { background: var(--active); }
 .round { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--strong); color: var(--on-strong); }
 
 .row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 6px 12px; border-radius: 10px; text-align: left; cursor: pointer; }
@@ -82,6 +82,8 @@ button.pill:hover { background: var(--active); }
 .menu { position: relative; }
 .panel { position: absolute; z-index: 3; bottom: calc(100% + 12px); left: 0; width: 270px; max-height: 320px; overflow-y: auto; padding: 8px; background: var(--page); border-radius: 18px; box-shadow: 0 0 0 1px var(--line), 0 12px 32px #0b141026; }
 .panel p { margin: 4px 12px; font-size: 13px; }
+.panel .group { margin-top: 12px; }
+.panel li { display: flex; align-items: center; gap: 10px; padding: 4px 12px; }
 .panel [type="checkbox"] { accent-color: var(--link); }
 
 .main { background: var(--page); }
@@ -129,6 +131,7 @@ button.pill:hover { background: var(--active); }
 .context > span { display: flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
 .context .icon { width: 15px; height: 15px; }
 .context button { display: grid; }
+.context .menu > button { display: flex; align-items: center; gap: 2px; }
 .context .hint { margin-left: auto; }
 .context .hint:not(.error) { color: var(--quiet); }
 .chat.new { justify-content: center; }
