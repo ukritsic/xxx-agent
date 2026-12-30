@@ -2,8 +2,10 @@ import asyncio
 import contextlib
 import json
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import asyncpg
 import httpx
@@ -19,11 +21,12 @@ from testcontainers.core.wait_strategies import HealthcheckWaitStrategy, HttpWai
 
 from agent_runtime.config import Settings
 from agent_runtime.main import create_app
+from agent_runtime.models.base import ModelReply
 from agent_runtime.services import open_resources
 from agent_runtime.worker import Worker
 from search_service.config import Settings as SearchSettings
 from search_service.main import create_app as create_search_service
-from tests import fake_models
+from tests import demo_model, fake_models
 from tool_server.config import Settings as ToolSettings
 from tool_server.main import create_app as create_tool_server
 
@@ -72,6 +75,43 @@ Staff parking is on floor B2.
 
 พนักงานลาป่วยได้ไม่เกิน 30 วันต่อปี
 """
+
+
+def say(text: str) -> ModelReply:
+    return ModelReply("end", [{"type": "text", "text": text}], 100, 10)
+
+
+def use(tool: str, **arguments: Any) -> ModelReply:
+    call = {"type": "tool_use", "id": f"call_{uuid4().hex}", "name": tool, "input": arguments}
+    return ModelReply("tool_use", [call], 100, 10)
+
+
+class ScriptedModel:
+    """Plays back replies in order and records what it was sent.
+
+    An entry can be a reply, an exception to raise, or a function of (messages, on_text).
+    """
+
+    name = "scripted"
+
+    def __init__(self):
+        self.script: list[ModelReply | Exception | Callable] = []
+        self.requests: list[list[dict]] = []
+
+    async def stream(self, system, messages, tools, on_text) -> ModelReply:
+        self.requests.append(json.loads(json.dumps(messages)))
+        entry = self.script.pop(0)
+        if callable(entry):
+            entry = await entry(messages, on_text)
+        if isinstance(entry, Exception):
+            raise entry
+        for block in entry.content:
+            if block["type"] == "text":
+                await on_text(block["text"])
+        return entry
+
+    def last_tool_result(self) -> dict:
+        return self.requests[-1][-1]["content"][0]
 
 
 @pytest.fixture(scope="session")
@@ -194,13 +234,19 @@ def settings(
         mcp_servers={"files": f"{tool_server_url}/mcp"},
         litellm_url=litellm_url,
         litellm_key=LITELLM_KEY,
+        model_name=demo_model.NAME,
         lease_s=2,
     )
 
 
 @pytest.fixture
-async def resources(settings):
-    async with open_resources(settings) as opened:
+def model() -> ScriptedModel:
+    return ScriptedModel()
+
+
+@pytest.fixture
+async def resources(settings, model):
+    async with open_resources(settings, model) as opened:
         pool = opened.services.pool
         await pool.execute("TRUNCATE files, conversations, jobs, members CASCADE")
         await pool.executemany("INSERT INTO members VALUES ($1, $2, $3)", MEMBERS)
@@ -229,6 +275,21 @@ async def running(worker):
         await task
 
 
+def parse_sse(text: str) -> list[dict]:
+    events = []
+    for frame in text.split("\n\n"):
+        fields = dict(line.split(": ", 1) for line in frame.splitlines() if ": " in line)
+        if "event" in fields:
+            events.append(
+                {
+                    "id": int(fields["id"]),
+                    "type": fields["event"],
+                    "data": json.loads(fields["data"]),
+                }
+            )
+    return events
+
+
 async def upload(client, name: str, content: bytes, wait: bool = True, headers=ALICE) -> dict:
     response = await client.post("/files", files={"file": (name, content)}, headers=headers)
     assert response.status_code == 202, response.text
@@ -237,3 +298,10 @@ async def upload(client, name: str, content: bytes, wait: bool = True, headers=A
         await asyncio.sleep(0.05)
         file = (await client.get(f"/files/{file['id']}", headers=headers)).json()
     return file
+
+
+async def ask(client, question: str, *file_ids: str, conversation_id=None) -> list[dict]:
+    body = {"question": question, "file_ids": file_ids, "conversation_id": conversation_id}
+    response = await client.post("/ask", json=body, headers=ALICE)
+    assert response.status_code == 200, response.text
+    return parse_sse(response.text)
