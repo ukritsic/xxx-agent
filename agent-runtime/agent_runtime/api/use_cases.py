@@ -117,4 +117,4 @@ async def _read(
 
 
 def _name_taken() -> HTTPException:
-    return HTTPException(409, "There is already a use case with this name")
+    return HTTPException(409, "There is already an agent with this name")

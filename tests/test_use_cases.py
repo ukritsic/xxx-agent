@@ -38,6 +38,7 @@ async def test_the_built_in_use_case_belongs_to_every_tenant(client):
     for user in (ALICE, BOB):
         [built_in] = (await client.get("/use-cases", headers=user)).json()
         assert built_in["id"] == str(DEFAULT_USE_CASE) and built_in["built_in"]
+        assert built_in["name"] == "demo-agent"
         assert built_in["tools"] == sorted(ALL_TOOLS)
     # So no admin can change it for the others.
     body = LEAVE | {"tools": [SEARCH]}
@@ -57,7 +58,9 @@ async def test_only_an_admin_can_add_or_change_one(client):
 
 async def test_a_use_case_is_private_to_its_tenant(client, resources):
     created = (await add(client)).json()
-    assert created in (await client.get("/use-cases", headers=ALICE)).json()
+    # The built-in one stays first: the web app starts a new chat with it.
+    listed = (await client.get("/use-cases", headers=ALICE)).json()
+    assert [u["name"] for u in listed] == ["demo-agent", "Leave desk"] and listed[1] == created
     assert len((await client.get("/use-cases", headers=BOB)).json()) == 1
     body = {"question": "?", "use_case_id": created["id"]}
     assert (await client.post("/ask", json=body, headers=BOB)).status_code == 404

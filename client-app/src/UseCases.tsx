@@ -1,4 +1,4 @@
-// The Use cases page, for admins: what the agent is for, with its tools and files.
+// The Agents page, for admins. An agent is a use case: what it is for, with its tools and files.
 
 import { type FormEvent, useRef, useState } from "react";
 import type { FileInfo, UseCase, UseCaseInput } from "./api";
@@ -41,9 +41,9 @@ export function UseCasesPage(props: Props) {
   return (
     <main className="page">
       <header>
-        <h1>Use cases</h1>
+        <h1>Agents</h1>
         <button className="primary" onClick={() => setEditing("new")}>
-          Add use case
+          Add agent
         </button>
       </header>
       <ul className="list">
@@ -118,7 +118,7 @@ function UseCaseForm({ before, tools, files, onUpload, onCancel, onSave }: FormP
     <main className="page">
       <form className="form" onSubmit={save}>
         <header>
-          <h1>{before ? "Edit use case" : "New use case"}</h1>
+          <h1>{before ? "Edit agent" : "New agent"}</h1>
         </header>
         <label>
           Name
@@ -163,7 +163,7 @@ function UseCaseForm({ before, tools, files, onUpload, onCancel, onSave }: FormP
         <fieldset>
           <legend>Files</legend>
           <p className="quiet">
-            Every chat of this use case can read these. An upload is added to Files too.
+            Every chat with this agent can read these. An upload is added to Files too.
           </p>
           <div className="options">
             {files.map((file) => (

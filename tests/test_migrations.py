@@ -58,5 +58,5 @@ async def test_old_files_are_ingested_again(database_urls):
     chat = await conn.fetchrow(
         "SELECT c.title, u.id, u.name FROM conversations c JOIN use_cases u ON u.id = c.use_case_id"
     )
-    assert tuple(chat) == ("An old chat", DEFAULT_USE_CASE, "File assistant")
+    assert tuple(chat) == ("An old chat", DEFAULT_USE_CASE, "demo-agent")
     await conn.close()

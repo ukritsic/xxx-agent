@@ -8,7 +8,7 @@ export function SignedOut({ children }: { children: ReactNode }) {
   return (
     <div className="signed-out">
       <main className="signin">
-        <p className="brand">File agent</p>
+        <p className="brand">XXX-Agent</p>
         {children}
       </main>
     </div>
