@@ -10,8 +10,10 @@ from tests.conftest import (
     BOB,
     CAROL,
     HANDBOOK,
+    READER,
     ask,
     parse_sse,
+    sales_xlsx,
     say,
     signed_in,
     upload,
@@ -76,6 +78,23 @@ async def test_access_changes_in_the_table_work_at_once(client, resources):
     assert me == {"tenant_id": "acme", "tools": ["files:search_document"]}
     await pool.execute("DELETE FROM members WHERE email = 'new@acme.example'")
     assert (await client.get("/me", headers=token)).status_code == 403
+
+
+async def test_a_tool_the_user_may_not_use_does_not_exist_for_the_agent(
+    client, running, model, resources
+):
+    file = await upload(client, "sales.xlsx", sales_xlsx())
+    call = use("run_python", file_ids=[file["id"]], code="print(1)")
+    model.script = [call, say("I can't read that file.")]
+    body = {"question": "Total?", "file_ids": [file["id"]]}
+    headers = READER
+    events = parse_sse((await client.post("/ask", json=body, headers=headers)).text)
+
+    assert events[-1]["data"]["status"] == "completed"
+    assert model.last_tool_result()["content"] == "UNKNOWN_TOOL: Available tools: search_document"
+    assert '"use_tools": []' in model.requests[0][-1]["content"]
+    context = await resources.services.pool.fetchval("SELECT context FROM runs")
+    assert [tool["name"] for tool in context["tools"]] == ["search_document"]
 
 
 async def test_tool_permission_never_widens_data_permission(client, running, model):

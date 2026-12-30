@@ -9,7 +9,7 @@ import logging
 import shutil
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from pathlib import Path
+from pathlib import Path, PurePath
 from tempfile import TemporaryDirectory
 from typing import BinaryIO
 from uuid import UUID
@@ -106,3 +106,8 @@ class FileStore:
         except BotoCoreError as exc:
             log.warning("file store: %s failed: %s", operation, exc)
             raise FileStoreError from exc
+
+
+def sandbox_name(file_id: UUID, name: str) -> str:
+    """What a file is called inside the sandbox: unique, and safe to write in code."""
+    return str(file_id)[:8] + PurePath(name).suffix.lower()

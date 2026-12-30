@@ -86,3 +86,12 @@ def test_services_do_not_import_each_other():
         text = "\n".join(p.read_text() for p in files)
         imported = set(re.findall(r"^\s*(?:from|import) (\w+)", text, re.M))
         assert not (set(packages) - {own, "shared"}) & imported, own
+
+
+async def test_a_file_missing_from_the_store_is_reported(tool_server_url):
+    """For example, deleted while a run was using it."""
+    sheet = AllowedFile(id=uuid4(), name="sales.xlsx", capabilities=["run_python"])
+    auth = _Bearer(sign(identity(files=[sheet]), "files", SECRET))
+    async with Client(f"{tool_server_url}/mcp", auth=auth) as mcp:
+        reply = await mcp.call_tool("run_python", {"file_ids": [str(sheet.id)], "code": "print(1)"})
+    assert reply.is_error and reply.structured_content["error_code"] == "FILE_NOT_FOUND"

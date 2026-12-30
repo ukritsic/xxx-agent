@@ -16,8 +16,8 @@ log = logging.getLogger(__name__)
 router = APIRouter(prefix="/files", tags=["files"])
 
 READ_BYTES = 1024 * 1024
-KINDS = {".pdf": "pdf", ".txt": "text", ".md": "text"}
-SIGNATURES = {"pdf": b"%PDF-"}
+KINDS = {".pdf": "pdf", ".txt": "text", ".md": "text", ".xlsx": "excel", ".csv": "csv"}
+SIGNATURES = {"pdf": b"%PDF-", "excel": b"PK\x03\x04"}
 FIELDS = "id, owner_id, name, kind, size_bytes, status, error, capabilities, details, created_at"
 
 

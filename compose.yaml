@@ -96,16 +96,22 @@ services:
       search: { condition: service_healthy }
       litellm: { condition: service_healthy }
 
-  # The agent's tools, over MCP.
+  # The agent's tools, over MCP. Its key to the files can only read.
   tools:
     build: { context: ., dockerfile: tool-server/Dockerfile }
     image: file-agent/tool-server
     restart: unless-stopped
     environment:
+      <<: *files
+      FILES_KEY_ID: ${FILES_READER_KEY_ID:?see .env.example}
+      FILES_KEY_SECRET: ${FILES_READER_KEY_SECRET:?see .env.example}
       INTERNAL_TOKEN_SECRET: ${INTERNAL_TOKEN_SECRET}
       SEARCH_URL: http://search:8100
-    networks: [services]
+      SANDBOX_URL: http://sandbox:8400
+    networks: [services, file-data, sandbox]
     depends_on:
+      sandbox: { condition: service_healthy }
+      file-store: { condition: service_healthy }
       search: { condition: service_healthy }
     healthcheck:
       <<: *healthcheck

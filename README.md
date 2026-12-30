@@ -1,6 +1,6 @@
 # File agent
 
-Customers sign in, upload documents, and ask questions about them. Answers stream back with visible tool steps and name their source.
+Customers sign in, upload documents and spreadsheets, and ask questions about them. Answers stream back with visible tool steps and name their source.
 
 ```
              sign in
@@ -12,9 +12,9 @@ agent-runtime api ──> runtime-db <── agent-runtime worker
             ┌──────── MCP ─────────────┘       │      └── chat ─────┐
             ▼                                  │ index a file      ▼
        tool-server ────── search ─────> search-service ───────> LiteLLM *
-                                               │     embeddings
-                                               ▼
-                                            Qdrant
+        │   │                                  │     embeddings
+        │   │                                  ▼
+        │   └──────> sandbox *              Qdrant
 
 * given service, with a local stand-in
 ```
@@ -85,9 +85,9 @@ Changes to `members` and `role_tools` work at the next request. Changes to `iden
 docker compose up -d --force-recreate identity
 ```
 
-One assistant answers questions about documents, only from files uploaded by the user or their colleagues in the same tenant. Without a file, it says what it is for and asks for one.
+One assistant answers questions about documents and calculates from spreadsheets, only from files uploaded by the user or their colleagues in the same tenant. Without a file, it says what it is for and asks for one.
 
-There are files to try in `samples/`. Ask "How many days of annual leave do I get after 3 years?".
+There are files to try in `samples/`. Ask "What are the total sales for Bangkok?".
 
 The API is described at http://localhost:8000/docs. Keycloak's admin console is at http://localhost:8180 (user `admin`). If a port is taken, change it in `.env`.
 
@@ -97,7 +97,7 @@ OpenID is used for authentication only. The access token proves who somebody is,
 
 | | Data | Tools |
 |---|---|---|
-| Table | `members`: email → `tenant_id` | `members`: email → `role`, then `role_tools`: role → tools, such as `files:search_document` |
+| Table | `members`: email → `tenant_id` | `members`: email → `role`, then `role_tools`: role → tools, such as `files:run_python` |
 | Decides | Which files can be reached. Chats also need the user's ID | Which tools the agent may use for this user |
 | Checked by | API, tool server and search service, in every query | Runtime before each call, and the tool server again |
 
@@ -116,12 +116,12 @@ export TOKEN=$(make -s token user=admin_t1)
 ```
 
 ```bash
-curl -s localhost:8000/files -H "Authorization: Bearer $TOKEN" -F file=@samples/handbook.pdf
+curl -s localhost:8000/files -H "Authorization: Bearer $TOKEN" -F file=@samples/sales.xlsx
 ```
 
 ```bash
 curl -N localhost:8000/ask -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"question": "How many days of annual leave do I get after 3 years?", "file_ids": ["<file id>"]}'
+  -d '{"question": "What are the total sales for Bangkok?", "file_ids": ["<file id>"]}'
 ```
 
 The token lasts five minutes.
@@ -131,12 +131,13 @@ The token lasts five minutes.
 | File | What happens at upload | How questions are answered |
 |---|---|---|
 | PDF, TXT, MD | Split into chunks with their page or line numbers. Each chunk goes to Qdrant with a vector for its meaning and one for its words | `search_document`: Qdrant ranks by both and merges the two rankings |
+| XLSX, CSV | Only the layout is saved: sheets, column names, header row and total rows. No cell value is stored in a database | `run_python`: the file is copied into a new sandbox, where the model's pandas code reads the real cells. |
 
 ## Where files are stored
 
 Uploaded files are in a bucket, as `<file_id>/original`, and all access goes through `FileStore` in `shared/storage.py`. It uses the S3 API, so development and production run the same code. In development the bucket is in [Garage](https://garagehq.deuxfleurs.fr), a small open-source store. It runs as one node without copies, so it is not for production.
 
-To use Google Cloud Storage instead, change the settings of the API and worker:
+To use Google Cloud Storage instead, change the settings of the API, worker and tool server:
 
 | Setting | Garage | Google Cloud Storage |
 |---|---|---|
@@ -145,7 +146,7 @@ To use Google Cloud Storage instead, change the settings of the API and worker:
 | `FILES_BUCKET` | `files` | The name of your bucket |
 | `FILES_KEY_ID`, `FILES_KEY_SECRET` | From `.env` | An [HMAC key](https://docs.cloud.google.com/storage/docs/authentication/hmackeys) of a service account |
 
-Turn off soft delete on the bucket, or deleted files stay recoverable for days. The services also need a route to Google, which the closed networks in `compose.yaml` do not give them. This has not been tried against a real Google bucket yet.
+Give the tool server the key of a second service account that can only read. Turn off soft delete on the bucket, or deleted files stay recoverable for days. The services also need a route to Google, which the closed networks in `compose.yaml` do not give them. This has not been tried against a real Google bucket yet.
 
 ## Models
 
@@ -194,6 +195,7 @@ To add a tool to our own tool server instead, write it in `tool-server/tool_serv
 | How a file is read | `agent_runtime/ingestion/` |
 | A tool | `tool_server/tools/` |
 | Who may call a tool or read a file | `tool_server/access.py` |
+| Calls to the sandbox | `tool_server/clients/` |
 
 ## Not in this version
 
@@ -204,4 +206,5 @@ To add a tool to our own tool server instead, write it in `tool-server/tool_serv
 - Row-level security. Every query filters by tenant, and by user where data is private, in code.
 - Separate keys for each service. All internal calls are signed with one shared secret.
 - A sandbox that keeps tenants apart. The stand-in has no internet and no secrets, but all its sandboxes share one container. The real service gives each its own.
+- Charts and files made by the sandbox. Only printed text comes back.
 - Sub-agents and long-term memory.

@@ -4,6 +4,7 @@ Only the model is fake.
 """
 
 import asyncio
+import json
 from dataclasses import replace
 
 import httpx
@@ -25,6 +26,7 @@ from tests.conftest import (
     HANDBOOK,
     ask,
     parse_sse,
+    sales_xlsx,
     say,
     serve,
     upload,
@@ -60,19 +62,94 @@ async def test_a_source_no_tool_returned_is_not_reported_as_a_citation(client, r
     assert events[-1]["data"]["citations"] == []
 
 
+async def test_excel_answer_comes_from_the_real_cells(client, running, model):
+    file = await upload(client, "sales.xlsx", sales_xlsx())
+    assert file["capabilities"] == ["run_python"]
+
+    async def analyze(messages, _):
+        """Uses the load call the runtime wrote for the model."""
+        listing = messages[-1]["content"].split("\n")[1]
+        [sheet] = json.loads(listing)[0]["sheets"]
+        assert {"name": "Amount (THB)", "type": "number"} in sheet["columns"]
+        code = f"""import pandas as pd
+df = {sheet["read_with"]}
+bangkok = df[df["Branch"] == "Bangkok"]
+print(bangkok["Amount (THB)"].sum(), len(bangkok), len(df))"""
+        return use("run_python", file_ids=[file["id"]], code=code)
+
+    model.script = [analyze, say('130,000 THB (sales.xlsx, sheet "Sales")')]
+    events = await ask(client, "Total for Bangkok?", file["id"])
+
+    result = json.loads(model.last_tool_result()["content"])
+    assert result["output"].split() == ["130000", "3", "4"]  # without the total row
+    assert [c["label"] for c in events[-1]["data"]["citations"]] == ['sales.xlsx, sheet "Sales"']
+
+
 async def test_the_whole_flow_works_with_the_demo_model(settings, resources):
-    """No scripted model here: the answer comes through the fake LiteLLM."""
+    """No scripted model here: text and Excel, through the fake LiteLLM."""
     demo = replace(resources, model=build_model(settings))
     task = asyncio.create_task(Worker(demo).run_forever())
     transport = httpx.ASGITransport(create_app(demo))
     async with httpx.AsyncClient(transport=transport, base_url="http://test", timeout=30) as client:
         text = await upload(client, "handbook.txt", HANDBOOK.encode())
+        sheet = await upload(client, "sales.xlsx", sales_xlsx())
 
-        question = "What about annual leave after 3 years of service?"
-        done = (await ask(client, question, text["id"]))[-1]["data"]
+        async def answer(question, *files):
+            events = await ask(client, question, *files)
+            return events[-1]["data"]
+
+        done = await answer("What about annual leave after 3 years of service?", text["id"])
         assert "15 days" in done["answer"] and "handbook.txt, lines" in done["answer"]
+        done = await answer("Total amount for Bangkok?", sheet["id"])
+        assert "130000" in done["answer"] and 'sheet "Sales"' in done["answer"]
     task.cancel()
     await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_tool_errors_go_back_to_the_model(client, running, model):
+    sheet = await upload(client, "sales.xlsx", sales_xlsx())
+    text = await upload(client, "handbook.txt", HANDBOOK.encode())
+    seen = []
+
+    def then(reply):
+        async def step(messages, _):
+            seen.append(messages[-1]["content"][0])
+            return reply
+
+        return step
+
+    model.script = [
+        use("run_python", file_ids=[text["id"]], code="print(1)"),
+        then(use("run_python", file_ids=[sheet["id"]], code="print({}['city'])")),
+        then(use("run_python", file_ids=[sheet["id"]])),
+        then(use("delete_everything")),
+        then(use("search_document", query="x", file_ids=["not-a-file"])),
+        then(say("Sorry.")),
+    ]
+    events = await ask(client, "?", sheet["id"], text["id"])
+
+    assert events[-1]["data"]["status"] == "completed"
+    assert all(s["is_error"] for s in seen)
+    codes = [s["content"].split(":")[0] for s in seen]
+    assert codes == [
+        "WRONG_TOOL",
+        "PYTHON_FAILED",
+        "INVALID_ARGUMENTS",
+        "UNKNOWN_TOOL",
+        "FILE_NOT_FOUND",
+    ]
+    assert "KeyError: 'city'" in seen[1]["content"]  # the model sees the real error
+
+
+async def test_loop_stops_at_the_step_limit(client, running, model, settings):
+    settings.run_step_limit = 4
+    file = await upload(client, "sales.xlsx", sales_xlsx())
+    model.script = [use("run_python", file_ids=[file["id"]], code="print(1)") for _ in range(10)]
+    events = await ask(client, "Loop forever", file["id"])
+    done = events[-1]["data"]
+    assert (done["status"], done["stop_reason"]) == ("stopped_by_limit", "step_limit")
+    assert done["usage"]["steps"] == 4 and len(model.requests) == 2
+    assert "step limit" in done["answer"]
 
 
 async def test_loop_stops_at_time_and_cost_limits(client, running, model, settings):
@@ -355,6 +432,10 @@ async def test_bad_uploads_are_refused(client, running, settings):
     assert await status("a.pdf", b"not a pdf") == 415
     assert await status("a.txt", b"") == 422
     assert await status("a.txt", b"x" * (1024 * 1024 + 1)) == 413
+    broken = await upload(client, "a.xlsx", b"PK\x03\x04 broken")
+    assert broken["status"] == "failed" and "damaged" in broken["error"]
+    body = {"question": "?", "file_ids": [broken["id"]]}
+    assert (await client.post("/ask", json=body, headers=ALICE)).status_code == 409
 
 
 async def test_a_second_team_adds_its_own_mcp_server(client, running, model, resources, settings):
