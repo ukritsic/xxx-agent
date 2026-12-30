@@ -6,7 +6,9 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from tests.conftest import (
+    ADMIN,
     ALICE,
+    ALL_TOOLS,
     BOB,
     CAROL,
     HANDBOOK,
@@ -75,7 +77,7 @@ async def test_access_changes_in_the_table_work_at_once(client, resources):
     pool = resources.services.pool
     await pool.execute("INSERT INTO members VALUES ('new@acme.example', 'acme', 'reader')")
     me = (await client.get("/me", headers=token)).json()
-    assert me == {"tenant_id": "acme", "tools": ["files:search_document"]}
+    assert me == {"tenant_id": "acme", "role": "reader", "tools": ["files:search_document"]}
     await pool.execute("DELETE FROM members WHERE email = 'new@acme.example'")
     assert (await client.get("/me", headers=token)).status_code == 403
 
@@ -132,7 +134,7 @@ async def test_files_are_shared_within_a_tenant(client, running, model):
     assert (await client.get("/files", headers=BOB)).json() == []
 
 
-async def test_only_the_person_who_uploaded_a_file_can_delete_it(client, running):
+async def test_only_an_admin_or_the_person_who_uploaded_a_file_can_delete_it(client, running):
     file = await upload(client, "handbook.txt", HANDBOOK.encode())
     url = f"/files/{file['id']}"
     assert (await client.delete(url, headers=CAROL)).status_code == 403
@@ -140,6 +142,22 @@ async def test_only_the_person_who_uploaded_a_file_can_delete_it(client, running
     assert (await client.get(url, headers=ALICE)).json()["status"] == "ready"
     assert (await client.delete(url, headers=ALICE)).status_code == 202
     assert (await client.get("/files", headers=CAROL)).json() == []
+
+    file = await upload(client, "handbook.txt", HANDBOOK.encode())
+    [listed] = (await client.get("/files", headers=ADMIN)).json()
+    assert (listed["mine"], listed["can_delete"]) == (False, True)
+    assert (await client.delete(f"/files/{file['id']}", headers=ADMIN)).status_code == 202
+    others = await upload(client, "handbook.txt", HANDBOOK.encode(), headers=BOB)
+    assert (await client.delete(f"/files/{others['id']}", headers=ADMIN)).status_code == 404
+
+
+async def test_an_admin_has_every_tool_also_a_new_one(client, resources):
+    async def tools() -> list[str]:
+        return (await client.get("/me", headers=ADMIN)).json()["tools"]
+
+    assert await tools() == sorted(ALL_TOOLS)
+    await resources.services.pool.execute("INSERT INTO tools VALUES ('crm:find_customer', true)")
+    assert await tools() == sorted([*ALL_TOOLS, "crm:find_customer"])
 
 
 async def test_approval_needs_the_tool_permission_at_that_moment(client, running, model):

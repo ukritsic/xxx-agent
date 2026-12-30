@@ -68,6 +68,7 @@ def _shown(row: asyncpg.Record, principal: Principal) -> dict[str, Any]:
     """Colleagues see each other's files, so say which ones the caller may delete."""
     file = dict(row)
     file["mine"] = file.pop("owner_id") == principal.user_id
+    file["can_delete"] = file["mine"] or principal.is_admin
     return file
 
 
@@ -147,17 +148,16 @@ async def get_source(
 async def delete_file(file_id: UUID, principal: PrincipalDep, resources: ResourcesDep) -> dict:
     """Hide the file from every tool now. A job then erases its chunks and stored data.
 
-    Only the person who uploaded a file may delete it.
+    Only the person who uploaded a file, or an admin of the tenant, may delete it.
     """
-    if not (await get_file(file_id, principal, resources))["mine"]:
-        raise HTTPException(403, "Only the person who uploaded this file can delete it")
+    if not (await get_file(file_id, principal, resources))["can_delete"]:
+        raise HTTPException(403, "Only an admin or the person who uploaded this file can delete it")
     async with resources.services.pool.acquire() as conn, conn.transaction():
         found = await conn.fetchval(
             "UPDATE files SET status = 'deleted' WHERE id = $1 AND tenant_id = $2 "
-            "AND owner_id = $3 AND status <> 'deleted' RETURNING 1",
+            "AND status <> 'deleted' RETURNING 1",
             file_id,
             principal.tenant_id,
-            principal.user_id,
         )
         if not found:
             raise HTTPException(404, "File not found")

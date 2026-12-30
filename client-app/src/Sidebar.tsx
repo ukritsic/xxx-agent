@@ -12,7 +12,7 @@ const SMALL = "(max-width: 720px)";
 export type View = "chat" | "files" | "reports";
 
 type Props = {
-  user: { name: string; tenant: string; tools: string[] };
+  user: { name: string; tenant: string; isAdmin: boolean; tools: string[] };
   chats?: Conversation[]; // missing until they are loaded
   chatId?: string;
   view: View;
@@ -125,7 +125,10 @@ export function Sidebar(props: Props) {
         />
 
         <Menu className="account" label="Account" button={<span>{user.name}</span>}>
-          <p className="quiet">{user.tenant}</p>
+          <p className="quiet">
+            {user.tenant}
+            {user.isAdmin && " · admin"}
+          </p>
           <p className="quiet group">Tools you can use</p>
           <ul>
             {user.tools.map((tool) => (

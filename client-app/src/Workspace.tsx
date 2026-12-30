@@ -96,6 +96,7 @@ export function Workspace() {
   const user = {
     name: profile.name ?? "User",
     tenant: account?.tenant_id ?? "",
+    isAdmin: account?.role === "admin",
     tools: account?.tools ?? [],
   };
 

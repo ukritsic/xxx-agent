@@ -56,8 +56,8 @@ Open http://localhost:3000 and sign in with `DEMO_USER_PASSWORD` from `.env`:
 
 | User | Tenant (data) | Role (tools) |
 |---|---|---|
-| `admin_t1` | t1 | `analyst`: every tool |
-| `admin_t2` | t2 | `analyst`: every tool |
+| `admin_t1` | t1 | `admin`: every tool |
+| `admin_t2` | t2 | `admin`: every tool |
 
 ### Other ways to run
 
@@ -84,6 +84,8 @@ The extra ports come from `compose.dev.yaml`. A small forwarder (`dev-<service>`
 docker compose exec runtime-db psql -U runtime -c "INSERT INTO members (email, tenant_id, role) VALUES ('new@t1.example', 't1', 'reader')"
 ```
 
+There are three roles: `admin`, `analyst` (the tools in `role_tools`, at first all six) and `reader` (only document search).
+
 Changes to `members` and `role_tools` work at the next request. Changes to `identity/realm.json` need a reload, which signs everyone out:
 
 ```bash
@@ -104,11 +106,11 @@ OpenID is used for authentication only. The access token proves who somebody is,
 
 | | Data | Tools |
 |---|---|---|
-| Table | `members`: email → `tenant_id` | `members`: email → `role`, then `role_tools`: role → tools, such as `files:run_python` |
+| Table | `members`: email → `tenant_id` | `members`: email → `role`, then `role_tools`: role → tools, such as `files:run_python`. The role `admin` has every tool in `tools` |
 | Decides | Which files can be reached. Chats and reports also need the user's ID | Which tools the agent may use for this user |
 | Checked by | API, tool server and search service, in every query | API when approving, runtime before each call, and the tool server again |
 
-Files are shared within a tenant: everyone in it can list, read and ask about them, but only the person who uploaded a file can delete it. Chats and reports stay private to each user.
+Files are shared within a tenant: everyone in it can list, read and ask about them, but only an admin or the person who uploaded a file can delete it. Chats and reports stay private to each user.
 
 Only an admin can change an email in Keycloak. Otherwise a user could switch to an address of another tenant.
 

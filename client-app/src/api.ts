@@ -5,10 +5,12 @@ export type FileInfo = {
   name: string;
   status: "queued" | "processing" | "ready" | "failed";
   error: string | null;
-  /** False for a colleague's file: it can be used, but not deleted. */
+  /** False for a colleague's file. */
   mine: boolean;
+  /** Your own files. For an admin, every file of the tenant. */
+  can_delete: boolean;
 };
-export type Account = { tenant_id: string; tools: string[] };
+export type Account = { tenant_id: string; role: string; tools: string[] };
 export type Conversation = { id: string; title: string; created_at: string };
 /** `location` is a place in the file, or the address of a web page, which has no `file_id`. */
 export type Citation = {

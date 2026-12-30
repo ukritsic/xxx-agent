@@ -1,7 +1,7 @@
 """Who is calling, in two separate steps:
 
 1. Authentication: the OpenID token proves who somebody is, by `sub` and verified email.
-2. Authorization: our own `members` and `role_tools` tables say what they may do.
+2. Authorization: our own `members`, `role_tools` and `tools` tables say what they may do.
 """
 
 import asyncio
@@ -9,6 +9,8 @@ from dataclasses import dataclass
 
 import asyncpg
 import jwt
+
+ADMIN = "admin"
 
 
 class NotSignedIn(Exception):
@@ -35,7 +37,13 @@ class Login:
 class Principal:
     tenant_id: str
     user_id: str
+    role: str
     tools: frozenset[str] = frozenset()
+
+    @property
+    def is_admin(self) -> bool:
+        """May use every tool, and delete any file of the tenant."""
+        return self.role == ADMIN
 
 
 class OidcVerifier:
@@ -70,12 +78,15 @@ async def authorize(pool: asyncpg.Pool, login: Login) -> Principal:
     """Read on every request, so a change in the tables works at once."""
     member = await pool.fetchrow(
         """
-        SELECT m.tenant_id,
-               ARRAY(SELECT t.tool FROM role_tools t WHERE t.role = m.role) AS tools
+        SELECT m.tenant_id, m.role,
+               CASE WHEN m.role = $2 THEN ARRAY(SELECT t.tool FROM tools t)
+                    ELSE ARRAY(SELECT t.tool FROM role_tools t WHERE t.role = m.role)
+               END AS tools
         FROM members m WHERE m.email = $1
         """,
         login.email,
+        ADMIN,
     )
     if member is None:
         raise NotAMember
-    return Principal(member["tenant_id"], login.user_id, frozenset(member["tools"]))
+    return Principal(member["tenant_id"], login.user_id, member["role"], frozenset(member["tools"]))
