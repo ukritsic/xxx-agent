@@ -18,5 +18,6 @@ The tests start Garage, and need no API key.
 
 | Folder | What it is |
 |---|---|
+| `search-service/` | Hybrid search over the vector database. So far: how text becomes words and vectors |
 | `file-store/` | The store for uploaded files in development: Garage, with one key that writes and one that only reads |
 | `shared/` | What the Python services agree on: file storage |
