@@ -4,7 +4,14 @@ import type { Citation, Message, RunEvent } from "./api";
 
 export type Item =
   | { kind: "text"; step: number; text: string }
-  | { kind: "tool"; name: string; state: "running" | "ok" | "error"; note: string };
+  | { kind: "tool"; name: string; state: "running" | "ok" | "error"; note: string }
+  | {
+      kind: "approval";
+      id: string;
+      tool: string;
+      input: Record<string, unknown>;
+      state: "pending" | "decided";
+    };
 
 export type Turn = {
   runId?: string;
@@ -12,7 +19,7 @@ export type Turn = {
   items: Item[];
   citations: Citation[];
   lastEvent: number;
-  state: "running" | "done";
+  state: "running" | "waiting" | "done";
 };
 
 export const newTurn = (question: string, runId?: string): Turn => ({
@@ -67,6 +74,15 @@ export function applyEvent(turn: Turn, { id, type, data }: RunEvent): Turn {
       items.push({ kind: "tool", name: data.tool, state: data.ok ? "ok" : "error", note });
       break;
     }
+    case "approval_required":
+      items.push({
+        kind: "approval",
+        id: data.approval_id,
+        tool: data.tool,
+        input: data.input,
+        state: "pending",
+      });
+      break;
     case "done":
       // The final answer is authoritative: it also explains why a run stopped early.
       if (last?.kind === "text") items.pop();
@@ -74,6 +90,13 @@ export function applyEvent(turn: Turn, { id, type, data }: RunEvent): Turn {
       next.citations = data.citations;
       break;
   }
-  next.state = type === "done" ? "done" : "running";
+  if (type === "done") next.state = "done";
+  else if (type === "approval_required") next.state = "waiting";
+  else next.state = "running";
+  if (next.state !== "waiting") {
+    next.items = next.items.map((item) =>
+      item.kind === "approval" ? { ...item, state: "decided" } : item,
+    );
+  }
   return next;
 }

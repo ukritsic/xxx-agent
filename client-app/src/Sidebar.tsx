@@ -8,7 +8,7 @@ import { useStored } from "./stored";
 // Below this width the sidebar slides over the page. Same as in the CSS.
 const SMALL = "(max-width: 720px)";
 
-export type View = "chat" | "files";
+export type View = "chat" | "files" | "reports";
 
 type Props = {
   user: { name: string; tenant: string };
@@ -104,6 +104,13 @@ export function Sidebar(props: Props) {
             onClick={go(() => onView("files"))}
           >
             <Icon name="folder" /> Files
+          </button>
+          <button
+            className="row"
+            aria-current={view === "reports" ? "page" : undefined}
+            onClick={go(() => onView("reports"))}
+          >
+            <Icon name="report" /> Reports
           </button>
         </div>
 
