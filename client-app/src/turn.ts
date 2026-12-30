@@ -47,6 +47,12 @@ export function turnsFrom(messages: Message[]): Turn[] {
   return turns;
 }
 
+/** What the agent wrote, without the names of its sources: those would match every page. */
+export function answerOf(turn: Turn): string {
+  const text = turn.items.map((item) => (item.kind === "text" ? item.text : "")).join("\n");
+  return turn.citations.reduce((rest, { label }) => rest.replaceAll(label, " "), text);
+}
+
 export function applyEvent(turn: Turn, { id, type, data }: RunEvent): Turn {
   const next: Turn = { ...turn, items: [...turn.items], lastEvent: id };
   const { items } = next;

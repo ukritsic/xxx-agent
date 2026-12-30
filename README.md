@@ -1,6 +1,6 @@
 # File agent
 
-Customers sign in, upload documents and spreadsheets, and ask questions about them. Answers stream back with visible tool steps and name their source.
+Customers sign in, upload documents and spreadsheets, and ask questions about them. Answers stream back with visible tool steps and name their source. The cited page, lines or sheet opens next to the answer, with the closest sentences highlighted.
 
 ```
              sign in
@@ -135,7 +135,7 @@ The token lasts five minutes.
 | PDF, TXT, MD | Split into chunks with their page or line numbers. Each chunk goes to Qdrant with a vector for its meaning and one for its words | `search_document`: Qdrant ranks by both and merges the two rankings |
 | XLSX, CSV | Only the layout is saved: sheets, column names, header row and total rows. No cell value is stored in a database | `run_python`: the file is copied into a new sandbox, where the model's pandas code reads the real cells. |
 
-The source panel reads the cited part again from the uploaded file each time (`GET /files/{id}/source`), and stores nothing.
+The source panel reads the cited part again from the uploaded file each time (`GET /files/{id}/source`), and stores nothing. Citations name a page, not a sentence, so the web app picks the sentences to highlight by the words they share with the answer.
 
 ## Where files are stored
 
@@ -197,7 +197,7 @@ To add a tool to our own tool server instead, write it in `tool-server/tool_serv
 | Sign-in and permissions | `agent_runtime/auth.py` |
 | Where files are stored | `shared/storage.py` |
 | How a file is read | `agent_runtime/ingestion/` |
-| What the source panel shows | `agent_runtime/ingestion/source.py` |
+| What the source panel shows | `agent_runtime/ingestion/source.py`, and `highlight.ts` in the web app |
 | A tool | `tool_server/tools/` |
 | Who may call a tool or read a file | `tool_server/access.py` |
 | Calls to the sandbox and web search | `tool_server/clients/` |
