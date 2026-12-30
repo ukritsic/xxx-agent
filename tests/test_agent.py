@@ -18,6 +18,7 @@ from agent_runtime.jobs import LeaseLost
 from agent_runtime.main import create_app
 from agent_runtime.models import build_model
 from agent_runtime.models.base import ModelUnavailable
+from agent_runtime.reindex import requeue
 from agent_runtime.worker import Worker
 from shared.identity import Identity
 from tests.conftest import (
@@ -563,6 +564,20 @@ async def test_a_job_whose_chat_is_gone_is_dropped(resources, worker):
     await pool.execute("INSERT INTO jobs (kind, ref_id) VALUES ('run', gen_random_uuid())")
     await worker.process(await jobs.claim(pool, 10))
     assert await pool.fetchval("SELECT status FROM jobs") == "done"
+
+
+async def test_documents_can_be_indexed_again(client, running, model, resources):
+    text = await upload(client, "handbook.txt", HANDBOOK.encode())
+    sheet = await upload(client, "sales.xlsx", sales_xlsx())
+    alice = Identity(tenant_id="acme", user_id="alice")
+    search = resources.services.search
+    await search.delete_file(alice, text["id"])  # as if the collection were new and empty
+    async with resources.services.pool.acquire() as conn:
+        assert await requeue(conn) == 1  # a spreadsheet is not in the index
+    while (await client.get(f"/files/{text['id']}", headers=ALICE)).json()["status"] != "ready":
+        await asyncio.sleep(0.05)
+    assert await search.search(alice, [text["id"]], "leave")
+    assert (await client.get(f"/files/{sheet['id']}", headers=ALICE)).json()["status"] == "ready"
 
 
 async def test_hybrid_search_finds_thai_words(client, running, resources):

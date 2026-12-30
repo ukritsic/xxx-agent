@@ -1,0 +1,120 @@
+# Dev mode: opens every service's port, on this machine only. Used by `make dev`, `make given`
+# and `make stores`.
+#
+# Docker does not publish ports from an internal network. Moving a service to an open network
+# would give it internet access, which the sandbox must never have. So a small forwarder
+# publishes the port and passes it on. The services keep exactly the networks in compose.yaml.
+#
+# One forwarder per service, each on that service's network only: a shared one would be a way
+# from the sandbox to the databases.
+
+x-forward: &forward
+  image: nginxinc/nginx-unprivileged:1.29-alpine # the client app's base image
+  restart: unless-stopped
+  configs: [{ source: forward, target: /forward.conf }]
+  entrypoint:
+    - sh
+    - -c
+    - envsubst '$$TARGET' < /forward.conf > /tmp/nginx.conf && exec nginx -c /tmp/nginx.conf
+  healthcheck:
+    interval: 2s
+    timeout: 3s
+    retries: 30
+    test: nc -z 127.0.0.1 8080
+
+services:
+  litellm: # already on a network that leads outside, so it needs no forwarder
+    ports: ["127.0.0.1:${LITELLM_PORT:-4000}:4000"]
+    environment:
+      DISABLE_ADMIN_UI: "False"
+      DATABASE_URL: postgresql://litellm:${LITELLM_DB_PASSWORD:?set it in .env, see .env.example}@litellm-db/litellm
+    networks: [litellm-data] # added to the ones in compose.yaml
+    depends_on: { litellm-db: { condition: service_healthy } }
+
+  # Only for LiteLLM's admin UI. Separate from runtime-db, because LiteLLM can reach the internet.
+  litellm-db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: litellm
+      POSTGRES_PASSWORD: ${LITELLM_DB_PASSWORD}
+    volumes: [litellm-db:/var/lib/postgresql/data]
+    networks: [litellm-data]
+    healthcheck:
+      interval: 2s
+      timeout: 3s
+      retries: 60
+      test: pg_isready -U litellm -h 127.0.0.1
+
+  dev-tools:
+    <<: *forward
+    environment: { TARGET: "tools:9000" }
+    ports: ["127.0.0.1:${TOOLS_PORT:-9000}:8080"]
+    networks: [dev, services]
+    depends_on: { tools: { condition: service_healthy } }
+
+  dev-search:
+    <<: *forward
+    environment: { TARGET: "search:8100" }
+    ports: ["127.0.0.1:${SEARCH_PORT:-8100}:8080"]
+    networks: [dev, services]
+    depends_on: { search: { condition: service_healthy } }
+
+  dev-web-search:
+    <<: *forward
+    environment: { TARGET: "web-search:8300" }
+    ports: ["127.0.0.1:${WEB_SEARCH_PORT:-8300}:8080"]
+    networks: [dev, web]
+    depends_on: { web-search: { condition: service_healthy } }
+
+  dev-sandbox:
+    <<: *forward
+    environment: { TARGET: "sandbox:8400" }
+    ports: ["127.0.0.1:${SANDBOX_PORT:-8400}:8080"]
+    networks: [dev, sandbox]
+    depends_on: { sandbox: { condition: service_healthy } }
+
+  dev-runtime-db:
+    <<: *forward
+    environment: { TARGET: "runtime-db:5432" }
+    ports: ["127.0.0.1:${RUNTIME_DB_PORT:-5432}:8080"]
+    networks: [dev, runtime-data]
+    depends_on: { runtime-db: { condition: service_healthy } }
+
+  dev-file-store:
+    <<: *forward
+    environment: { TARGET: "file-store:3900" }
+    ports: ["127.0.0.1:${FILE_STORE_PORT:-3900}:8080"]
+    networks: [dev, file-data]
+    depends_on: { file-store: { condition: service_healthy } }
+
+  dev-qdrant:
+    <<: *forward
+    environment: { TARGET: "qdrant:6333" }
+    ports: ["127.0.0.1:${QDRANT_PORT:-6333}:8080"]
+    networks: [dev, search-data]
+    depends_on: { qdrant: { condition: service_healthy } }
+
+networks:
+  dev:
+  litellm-data: { internal: true }
+
+volumes:
+  litellm-db:
+
+configs:
+  forward:
+    content: |
+      daemon off;
+      pid /tmp/nginx.pid;
+      error_log /dev/stderr warn;
+      events {}
+      stream {
+        # Looked up per connection, so a recreated service is found at its new address.
+        resolver 127.0.0.11 valid=2s ipv6=off;
+        server {
+          listen 8080;
+          set $$target $$TARGET;
+          proxy_pass $$target;
+          proxy_timeout 1h;
+        }
+      }

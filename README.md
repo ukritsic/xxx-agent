@@ -66,9 +66,14 @@ Open http://localhost:3000 and sign in with `DEMO_USER_PASSWORD` from `.env`:
 | Command | What runs | Ports open on this machine |
 |---|---|---|
 | `make up` | Everything, as customers get it | Web app 3000, API 8000, Keycloak 8180 |
+| `make dev` | Everything | Those, and tool server 9000, search 8100, LiteLLM 4000, web search 8300, sandbox 8400, PostgreSQL 5432, Qdrant 6333, file store 3900 |
 | `make backend` | Everything except the web app | API 8000, Keycloak 8180 |
+| `make given` | Only the given services | LiteLLM 4000, web search 8300, sandbox 8400, PostgreSQL 5432 |
+| `make stores` | Only PostgreSQL, Qdrant and the file store | PostgreSQL 5432, Qdrant 6333, file store 3900 |
 
 `make down` stops everything and keeps the data. `make clean` also deletes the data, after asking.
+
+The extra ports come from `compose.dev.yaml`. A small forwarder (`dev-<service>`) opens each one, so the services stay on their closed networks and the sandbox still has no internet.
 
 ### Add a tenant or user
 
@@ -91,7 +96,7 @@ The Tools menu under the question box chooses the tools for the next question. T
 
 There are files to try in `samples/`. Ask "What are the total sales for Bangkok?", then "Please save that" to see an approval. With the web tools switched on, try "Search the web for laptop price". They return made-up pages.
 
-The API is described at http://localhost:8000/docs. Keycloak's admin console is at http://localhost:8180 (user `admin`). If a port is taken, change it in `.env`.
+The API is described at http://localhost:8000/docs. Keycloak's admin console is at http://localhost:8180 (user `admin`). With `make dev` or `make given`, LiteLLM's admin UI is at http://localhost:4000/ui (user `admin`, password `LITELLM_MASTER_KEY`). If a port is taken, change it in `.env`.
 
 ## Who may do what
 
@@ -141,6 +146,12 @@ The source panel reads the cited part again from the uploaded file each time (`G
 
 Uploaded files are in a bucket, as `<file_id>/original`, and all access goes through `FileStore` in `shared/storage.py`. It uses the S3 API, so development and production run the same code. In development the bucket is in [Garage](https://garagehq.deuxfleurs.fr), a small open-source store. It runs as one node without copies, so it is not for production.
 
+Files uploaded before Garage was added are in the old `files` volume. Copy them once:
+
+```bash
+docker compose run --rm --no-deps -T -v ai-engineer-practice_files:/old:ro worker python - < file-store/copy_from_volume.py
+```
+
 To use Google Cloud Storage instead, change the settings of the API, worker and tool server:
 
 | Setting | Garage | Google Cloud Storage |
@@ -164,7 +175,11 @@ All chat and embedding calls go through LiteLLM, the only service that holds pro
 
 After changing them, run `docker compose up -d --force-recreate litellm search api worker`. With another chat model, set `input_price` and `output_price` in `agent_runtime/config.py` to its prices, because the cost limit of a run uses them.
 
-Each embedding model gets its own Qdrant collection.
+Each embedding model gets its own Qdrant collection. After changing it, index the documents again:
+
+```bash
+make reindex
+```
 
 ## Test
 
