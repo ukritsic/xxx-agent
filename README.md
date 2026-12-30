@@ -197,7 +197,7 @@ The web app has a type check in its Docker build, but no automated tests.
 
 A use case is a name, instructions, the tools the agent may use, and files that every chat of it can read. Use cases are in PostgreSQL (`use_cases`, `use_case_tools`, `use_case_files`).
 
-An admin adds one with `POST /use-cases`. Everyone in the tenant can then send its ID as `use_case_id` in `POST /ask`.
+An admin adds one in the web app: **Use cases**, then **Add use case**. Choose files that are already there, or upload new ones from the form. Everyone in the tenant can then choose it under the question box of a new chat, or send its ID as `use_case_id` in `POST /ask`.
 
 - It belongs to the admin's tenant. The built-in "File assistant" belongs to every tenant and cannot be edited.
 - It never gives anybody more tools. The agent gets the tools that both the use case and the user's role have.
@@ -219,7 +219,7 @@ Nothing in `agent_runtime/agent/` changes. `test_a_second_team_adds_its_own_mcp_
 | How a run starts, pauses, resumes or ends | `agent_runtime/runs/lifecycle.py` |
 | What the agent does next | `agent_runtime/agent/loop.py` |
 | Rules for calling a tool | `agent_runtime/agent/gateway.py` |
-| Use cases | `agent_runtime/api/use_cases.py` |
+| Use cases | `agent_runtime/api/use_cases.py`, and `UseCases.tsx` in the web app |
 | What every use case tells the model | `agent_runtime/agent/rules.md` |
 | An HTTP endpoint | `agent_runtime/api/`, one file per topic |
 | Sign-in and permissions | `agent_runtime/auth.py` |

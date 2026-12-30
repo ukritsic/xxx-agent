@@ -1,5 +1,5 @@
 import { type KeyboardEvent, useLayoutEffect, useRef } from "react";
-import type { FileInfo } from "./api";
+import type { FileInfo, UseCase } from "./api";
 import { Icon } from "./Icons";
 import { Menu } from "./Menu";
 import { toolName } from "./tools";
@@ -13,9 +13,16 @@ export type FileChoice = {
   onUpload: (files: FileList) => void;
 };
 
+export type UseCaseChoice = {
+  all: UseCase[];
+  current?: UseCase; // missing until they are loaded
+  onChoose: (id: string) => void;
+};
+
 type Props = {
   tenant: string;
   choice: FileChoice;
+  useCase: UseCaseChoice;
   isNewChat: boolean;
   tools: string[];
   toolsOff: string[];
@@ -28,11 +35,13 @@ type Props = {
 };
 
 export function Composer(props: Props) {
-  const { tenant, choice, isNewChat, tools, toolsOff, onTool } = props;
+  const { tenant, choice, useCase, isNewChat, tools, toolsOff, onTool } = props;
   const { text, onText, busy, onSend, onStop } = props;
   const box = useRef<HTMLTextAreaElement>(null);
   const upload = useRef<HTMLInputElement>(null);
   const picked = choice.files.filter((file) => choice.picked.includes(file.id));
+  // The use case brings its own files. They can be asked about, but not taken away here.
+  const included = choice.files.filter((file) => useCase.current?.file_ids.includes(file.id));
   const failed = picked.find((file) => file.status === "failed");
   const reading = picked.some((file) => file.status !== "ready");
   const canSend = text.trim() !== "" && !busy && !reading;
@@ -54,7 +63,7 @@ export function Composer(props: Props) {
   let hint = "";
   if (failed) hint = `${failed.name}: ${failed.error ?? "could not be read"}`;
   else if (reading) hint = "Reading your file…";
-  else if (isNewChat && picked.length === 0) hint = "Answers come from your files. Add one with +";
+  else if (isNewChat && picked.length + included.length === 0) hint = "Answers come from your files. Add one with +";
 
   return (
     <div className="composer">
@@ -109,6 +118,9 @@ export function Composer(props: Props) {
         )}
       </div>
       <div className="context">
+        {useCase.current && useCase.all.length > 1 && (
+          <UseCaseMenu choice={useCase} current={useCase.current} fixed={!isNewChat} />
+        )}
         {tools.length > 0 && (
           <Menu
             label={`Tools: ${toolsOn} of ${tools.length} on`}
@@ -131,6 +143,11 @@ export function Composer(props: Props) {
             ))}
           </Menu>
         )}
+        {included.length > 0 && (
+          <span title={included.map((file) => file.name).join("\n")}>
+            <Icon name="file" /> {included.length} included
+          </span>
+        )}
         {picked.map((file) => (
           <span key={file.id}>
             <Icon name="file" /> {file.name}
@@ -147,5 +164,44 @@ export function Composer(props: Props) {
         </span>
       </div>
     </div>
+  );
+}
+
+type UseCaseMenuProps = { choice: UseCaseChoice; current: UseCase; fixed: boolean };
+
+/** A chat keeps the use case it started with, so later it is only shown. */
+function UseCaseMenu({ choice, current, fixed }: UseCaseMenuProps) {
+  if (fixed) {
+    return (
+      <span>
+        <Icon name="target" /> {current.name}
+      </span>
+    );
+  }
+  return (
+    <Menu
+      label={`Use case: ${current.name}`}
+      button={
+        <>
+          <Icon name="target" /> {current.name} <Icon name="chevron" />
+        </>
+      }
+    >
+      {(close) =>
+        choice.all.map((useCase) => (
+          <button
+            key={useCase.id}
+            className="row"
+            aria-current={useCase.id === current.id ? "true" : undefined}
+            onClick={() => {
+              choice.onChoose(useCase.id);
+              close();
+            }}
+          >
+            <span>{useCase.name}</span>
+          </button>
+        ))
+      }
+    </Menu>
   );
 }

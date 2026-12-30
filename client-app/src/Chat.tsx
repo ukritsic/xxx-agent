@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Api, Citation, RunEvent } from "./api";
-import { Composer, type FileChoice } from "./Composer";
+import { Composer, type FileChoice, type UseCaseChoice } from "./Composer";
 import { Divider } from "./Divider";
 import { Icon } from "./Icons";
 import { Markdown } from "./Markdown";
@@ -11,9 +11,10 @@ import { answerOf, applyEvent, type Item, newTurn, type Turn, turnsFrom } from "
 type Props = {
   api: Api;
   conversationId?: string;
-  tools: string[];
+  tools: string[]; // the ones of the use case that the user may use
   tenant: string;
   choice: FileChoice;
+  useCase: UseCaseChoice;
   onStarted: (conversationId: string) => void;
   onFinished: () => void;
 };
@@ -26,7 +27,7 @@ const SIDE_BY_SIDE = "(min-width: 1101px)";
 type Chosen = { turn: number; citation: Citation };
 
 export function Chat(props: Props) {
-  const { api, conversationId, tools, tenant, choice, onStarted, onFinished } = props;
+  const { api, conversationId, tools, tenant, choice, useCase, onStarted, onFinished } = props;
   const [toolsOff, setToolsOff] = useState(WEB_TOOLS);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [question, setQuestion] = useState("");
@@ -86,7 +87,8 @@ export function Chat(props: Props) {
     try {
       const chosen = tools.filter((tool) => !toolsOff.includes(tool));
       const signal = abort.current!.signal;
-      await consume(api.ask(text, choice.picked, conversationId, chosen, signal));
+      const useCaseId = useCase.current?.id;
+      await consume(api.ask(text, choice.picked, conversationId, useCaseId, chosen, signal));
     } catch (problem) {
       report(problem);
       // Refused before it started: give the question back.
@@ -153,6 +155,7 @@ export function Chat(props: Props) {
         <Composer
           tenant={tenant}
           choice={choice}
+          useCase={useCase}
           isNewChat={!conversationId && turns.length === 0}
           tools={tools}
           toolsOff={toolsOff}
