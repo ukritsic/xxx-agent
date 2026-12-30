@@ -66,9 +66,14 @@ Open http://localhost:3000 and sign in with `DEMO_USER_PASSWORD` from `.env`:
 | Command | What runs | Ports open on this machine |
 |---|---|---|
 | `make up` | Everything, as customers get it | Web app 3000, API 8000, Keycloak 8180 |
+| `make dev` | Everything | Those, and tool server 9000, search 8100, LiteLLM 4000, web search 8300, sandbox 8400, PostgreSQL 5432, Qdrant 6333, file store 3900 |
 | `make backend` | Everything except the web app | API 8000, Keycloak 8180 |
+| `make given` | Only the given services | LiteLLM 4000, web search 8300, sandbox 8400, PostgreSQL 5432 |
+| `make stores` | Only PostgreSQL, Qdrant and the file store | PostgreSQL 5432, Qdrant 6333, file store 3900 |
 
 `make down` stops everything and keeps the data. `make clean` also deletes the data, after asking.
+
+The extra ports come from `compose.dev.yaml`. A small forwarder (`dev-<service>`) opens each one, so the services stay on their closed networks and the sandbox still has no internet.
 
 ### Add a tenant or user
 
@@ -91,7 +96,7 @@ The Tools menu under the question box chooses the tools for the next question. T
 
 There are files to try in `samples/`. Ask "What are the total sales for Bangkok?", then "Please save that" to see an approval. With the web tools switched on, try "Search the web for laptop price". They return made-up pages.
 
-The API is described at http://localhost:8000/docs. Keycloak's admin console is at http://localhost:8180 (user `admin`). If a port is taken, change it in `.env`.
+The API is described at http://localhost:8000/docs. Keycloak's admin console is at http://localhost:8180 (user `admin`). With `make dev` or `make given`, LiteLLM's admin UI is at http://localhost:4000/ui (user `admin`, password `LITELLM_MASTER_KEY`). If a port is taken, change it in `.env`.
 
 ## Who may do what
 

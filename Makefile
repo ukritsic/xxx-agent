@@ -1,10 +1,14 @@
 # Run `make` to see every command.
 
 COMPOSE := docker compose
+DEV     := $(COMPOSE) -f compose.yaml -f compose.dev.yaml
 START   := up --build --detach --wait
+# In compose.dev.yaml, dev-<service> opens the port of <service>, and starts it too.
+GIVEN   := litellm dev-web-search dev-sandbox dev-runtime-db
+STORES  := dev-runtime-db dev-qdrant dev-file-store
 
 .DEFAULT_GOAL := help
-.PHONY: help setup up backend ps logs restart down clean \
+.PHONY: help setup up dev backend given stores ps logs restart down clean \
         test lint format db token check-env
 
 help: ## Show this list
@@ -26,32 +30,45 @@ check-env:
 			|| { echo "Set $$name in .env first. See Models in README.md."; exit 1; }; \
 	done
 
+# --remove-orphans also closes the ports that dev mode opened.
 up: check-env ## Everything, as customers get it: only the web app, API and sign-in ports open
 	$(COMPOSE) $(START) --remove-orphans
+	@$(MAKE) --no-print-directory ps
+
+dev: check-env ## Everything, with every service's port open on this machine
+	$(DEV) $(START)
 	@$(MAKE) --no-print-directory ps
 
 backend: check-env ## Everything except the web app, for calling the API directly
 	$(COMPOSE) $(START) --remove-orphans api worker identity
 	@$(MAKE) --no-print-directory ps
 
+given: ## Only the given services (LiteLLM, web search, sandbox, PostgreSQL), ports open
+	$(DEV) $(START) $(GIVEN)
+	@$(MAKE) --no-print-directory ps
+
+stores: ## Only PostgreSQL, Qdrant and the file store, ports open
+	$(DEV) $(START) $(STORES)
+	@$(MAKE) --no-print-directory ps
+
 ##@ While it runs (s=<service> picks one, for example: make logs s=worker)
 
 ps: ## Show what is running and its ports
-	@$(COMPOSE) ps --all --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}'
+	@$(DEV) ps --all --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}'
 
 logs: ## Follow the logs
-	$(COMPOSE) logs --follow --tail 100 $(s)
+	$(DEV) logs --follow --tail 100 $(s)
 
 restart: ## Restart without rebuilding. For new code or settings, start again instead
-	$(COMPOSE) restart $(s)
+	$(DEV) restart $(s)
 
 down: ## Stop everything. Files, chats and the search index are kept
-	$(COMPOSE) down --remove-orphans
+	$(DEV) down --remove-orphans
 
 clean: ## Stop everything and DELETE all files, chats and the search index
 	@printf 'This deletes every uploaded file, chat and index. Type yes to continue: '; \
 		read answer; [ "$$answer" = yes ] || { echo 'Nothing was deleted.'; exit 1; }
-	$(COMPOSE) down --remove-orphans --volumes
+	$(DEV) down --remove-orphans --volumes
 
 ##@ Check the code
 
@@ -69,11 +86,11 @@ format: ## Fix style and formatting
 ##@ Tools (the stack must be running)
 
 db: ## Open psql on the runtime database
-	$(COMPOSE) exec runtime-db psql -U runtime
+	$(DEV) exec runtime-db psql -U runtime
 
 user ?= admin_t1
 token: ## Print an access token for the API. user=admin_t2 picks the other user
-	@port=$$($(COMPOSE) port identity 8080) && \
+	@port=$$($(DEV) port identity 8080) && \
 	password=$$(sed -n 's/^DEMO_USER_PASSWORD=//p' .env) && \
 	curl -sS "http://$$port/realms/file-agent/protocol/openid-connect/token" \
 		-d grant_type=password -d client_id=dev-cli -d username=$(user) \

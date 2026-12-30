@@ -154,7 +154,7 @@ services:
     env_file: given-services/llm_gateway/.env # provider keys
     environment:
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
-      DISABLE_ADMIN_UI: "True" # it needs a database of its own
+      DISABLE_ADMIN_UI: "True" # it needs a database of its own, which compose.dev.yaml adds
     volumes:
       - ./given-services/llm_gateway/config.yaml:/app/config.yaml:ro
     networks: [services, internet]
