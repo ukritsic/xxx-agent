@@ -29,7 +29,7 @@ class UseCase(BaseModel):
 
 @router.get("")
 async def list_use_cases(principal: PrincipalDep, resources: ResourcesDep) -> list[dict[str, Any]]:
-    """The built-in use case first, then the ones of the tenant."""
+    """The built-in use case, or the tenant's version of it, first. Then the tenant's others."""
     return await _read(resources.services.pool, principal)
 
 
@@ -58,10 +58,12 @@ async def update(
 ) -> dict[str, Any]:
     """Replace a use case. Questions that are already being answered keep the old one.
 
-    The built-in use case belongs to every tenant, so no tenant can change it.
+    The built-in use case belongs to every tenant. Changing it makes a version for this tenant,
+    with an ID of its own, and moves the tenant's chats to it.
     """
     async with resources.services.pool.acquire() as conn, conn.transaction():
         try:
+            use_case_id = await _own_version(conn, use_case_id, body, admin) or use_case_id
             found = await conn.fetchval(
                 "UPDATE use_cases SET name = $3, instructions = $4 "
                 "WHERE id = $1 AND tenant_id = $2 RETURNING 1",
@@ -79,6 +81,32 @@ async def update(
         await _save_parts(conn, use_case_id, body, admin)
         [updated] = await _read(conn, admin, use_case_id)
     return updated
+
+
+async def _own_version(
+    conn: asyncpg.Connection, use_case_id: UUID, body: UseCase, admin: Principal
+) -> UUID | None:
+    """The tenant's version of a built-in use case, made if needed. None if it is not built in."""
+    # The lock is the other half of lifecycle.find_use_case.
+    if not await conn.fetchval(
+        "SELECT 1 FROM use_cases WHERE id = $1 AND tenant_id IS NULL FOR UPDATE", use_case_id
+    ):
+        return None
+    own = await conn.fetchval(
+        "INSERT INTO use_cases (tenant_id, name, instructions, replaces) VALUES ($1, $2, $3, $4) "
+        "ON CONFLICT (tenant_id, replaces) DO UPDATE SET name = excluded.name RETURNING id",
+        admin.tenant_id,
+        body.name,
+        body.instructions,
+        use_case_id,
+    )
+    await conn.execute(
+        "UPDATE conversations SET use_case_id = $1 WHERE use_case_id = $2 AND tenant_id = $3",
+        own,
+        use_case_id,
+        admin.tenant_id,
+    )
+    return own
 
 
 async def _save_parts(
@@ -108,7 +136,8 @@ async def _read(
                      ORDER BY f.created_at, f.id) AS file_ids
         FROM use_cases u
         WHERE (u.tenant_id IS NULL OR u.tenant_id = $1) AND ($2::uuid IS NULL OR u.id = $2)
-        ORDER BY u.tenant_id NULLS FIRST, u.created_at
+          AND NOT EXISTS (SELECT 1 FROM use_cases o WHERE o.replaces = u.id AND o.tenant_id = $1)
+        ORDER BY u.tenant_id IS NOT NULL AND u.replaces IS NULL, u.created_at
         """,
         principal.tenant_id,
         use_case_id,
@@ -117,4 +146,4 @@ async def _read(
 
 
 def _name_taken() -> HTTPException:
-    return HTTPException(409, "There is already a use case with this name")
+    return HTTPException(409, "There is already an agent with this name")

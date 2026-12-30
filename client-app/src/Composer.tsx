@@ -118,7 +118,7 @@ export function Composer(props: Props) {
         )}
       </div>
       <div className="context">
-        {useCase.current && useCase.all.length > 1 && (
+        {useCase.current && (
           <UseCaseMenu choice={useCase} current={useCase.current} fixed={!isNewChat} />
         )}
         {tools.length > 0 && (
@@ -169,39 +169,42 @@ export function Composer(props: Props) {
 
 type UseCaseMenuProps = { choice: UseCaseChoice; current: UseCase; fixed: boolean };
 
-/** A chat keeps the use case it started with, so later it is only shown. */
+/** The web app calls a use case an agent. A chat keeps its first one, so later it is only shown. */
 function UseCaseMenu({ choice, current, fixed }: UseCaseMenuProps) {
   if (fixed) {
     return (
-      <span>
+      <span title="The agent of this chat. To use another one, start a new chat.">
         <Icon name="target" /> {current.name}
       </span>
     );
   }
   return (
     <Menu
-      label={`Use case: ${current.name}`}
+      label={`Agent: ${current.name}`}
       button={
         <>
           <Icon name="target" /> {current.name} <Icon name="chevron" />
         </>
       }
     >
-      {(close) =>
-        choice.all.map((useCase) => (
-          <button
-            key={useCase.id}
-            className="row"
-            aria-current={useCase.id === current.id ? "true" : undefined}
-            onClick={() => {
-              choice.onChoose(useCase.id);
-              close();
-            }}
-          >
-            <span>{useCase.name}</span>
-          </button>
-        ))
-      }
+      {(close) => (
+        <>
+          <p className="quiet">Agent for this chat</p>
+          {choice.all.map((useCase) => (
+            <button
+              key={useCase.id}
+              className="row"
+              aria-current={useCase.id === current.id ? "true" : undefined}
+              onClick={() => {
+                choice.onChoose(useCase.id);
+                close();
+              }}
+            >
+              <span>{useCase.name}</span>
+            </button>
+          ))}
+        </>
+      )}
     </Menu>
   );
 }

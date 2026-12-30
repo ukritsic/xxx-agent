@@ -119,7 +119,7 @@ export function Sidebar(props: Props) {
               aria-current={view === "use-cases" ? "page" : undefined}
               onClick={go(() => onView("use-cases"))}
             >
-              <Icon name="target" /> Use cases
+              <Icon name="target" /> Agents
             </button>
           )}
         </div>

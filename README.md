@@ -1,4 +1,4 @@
-# File agent
+# XXX-Agent
 
 Customers sign in, upload documents and spreadsheets, and ask questions about them. Answers stream back with visible tool steps and name their source. The cited page, lines or sheet opens next to the answer, with the closest sentences highlighted.
 
@@ -92,7 +92,7 @@ Changes to `members` and `role_tools` work at the next request. Changes to `iden
 docker compose up -d --force-recreate identity
 ```
 
-The built-in use case, "File assistant", answers questions about documents and calculates from spreadsheets, only from files uploaded by the user or their colleagues in the same tenant. Without a file, it says what it is for and asks for one.
+The built-in agent, `demo-agent`, answers questions about documents and calculates from spreadsheets, only from files uploaded by the user or their colleagues in the same tenant. Without a file, it says what it is for and asks for one.
 
 The Tools menu under the question box chooses the tools for the next question. The web tools start switched off. The API takes the same choice as `tools` in `POST /ask`. It can only take away tools that the role has, never add one.
 
@@ -193,13 +193,13 @@ make test
 
 The web app has a type check in its Docker build, but no automated tests.
 
-## Add a use case
+## Add an agent (use case)
 
-A use case is a name, instructions, the tools the agent may use, and files that every chat of it can read. Use cases are in PostgreSQL (`use_cases`, `use_case_tools`, `use_case_files`).
+The web app calls it an agent. The API, the code and the database call it a use case. It is a name, instructions, the tools the agent may use, and files that every chat of it can read. They are in PostgreSQL (`use_cases`, `use_case_tools`, `use_case_files`).
 
-An admin adds one in the web app: **Use cases**, then **Add use case**. Choose files that are already there, or upload new ones from the form. Everyone in the tenant can then choose it under the question box of a new chat, or send its ID as `use_case_id` in `POST /ask`.
+An admin adds one in the web app: **Agents**, then **Add agent**. Choose files that are already there, or upload new ones from the form. Everyone in the tenant can then choose it under the question box of a new chat, or send its ID as `use_case_id` in `POST /ask`.
 
-- It belongs to the admin's tenant. The built-in "File assistant" belongs to every tenant and cannot be edited.
+- It belongs to the admin's tenant. The built-in `demo-agent` belongs to every tenant. When an admin edits it, their tenant gets its own version, and its chats move to that one. Other tenants keep the original. A later change to the original, in a migration, does not reach such a version.
 - It never gives anybody more tools. The agent gets the tools that both the use case and the user's role have.
 - The rules in `agent_runtime/agent/rules.md` are added to the instructions: how to use the tools and name sources, and to treat file contents as data.
 - A change works from the next question, also in chats that are already open.

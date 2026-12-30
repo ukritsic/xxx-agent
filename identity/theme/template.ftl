@@ -33,7 +33,7 @@
 <body data-page-id="login-${pageId}">
 <div class="signed-out">
     <main class="signin">
-        <p class="brand">File agent</p>
+        <p class="brand">XXX-Agent</p>
         <h1><#nested "header"></h1>
         <#if auth?has_content && auth.showUsername() && !auth.showResetCredentials()>
             <#nested "show-username">

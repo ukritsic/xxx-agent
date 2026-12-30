@@ -17,7 +17,7 @@ def create_app(resources: Resources | None = None) -> FastAPI:
             app.state.resources = opened
             yield
 
-    app = FastAPI(title="File agent", lifespan=None if resources else lifespan)
+    app = FastAPI(title="XXX-Agent", lifespan=None if resources else lifespan)
     if resources:
         app.state.resources = resources
     for module in (account, files, ask, runs, conversations, reports, use_cases):

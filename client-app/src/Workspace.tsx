@@ -75,7 +75,8 @@ export function Workspace() {
 
   async function saveUseCase(input: UseCaseInput, id?: string) {
     await api.saveUseCase(input, id);
-    await loadUseCases();
+    // The first change to the built-in agent gives it a new ID, also in the chats that have it.
+    await Promise.all([loadUseCases(), loadChats()]);
   }
 
   async function remove(file: FileInfo) {
@@ -164,6 +165,7 @@ export function Workspace() {
               // Kept until the list of chats says it, so the page does not change in between.
               setChat(({ key }) => ({ key, id, useCaseId: useCase?.id }));
               loadChats();
+              loadUseCases(); // an admin may have changed them since this page was opened
             }}
             onFinished={loadReports}
           />
