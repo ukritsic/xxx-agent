@@ -199,7 +199,7 @@ The web app calls it an agent. The API, the code and the database call it a use 
 
 An admin adds one in the web app: **Agents**, then **Add agent**. Choose files that are already there, or upload new ones from the form. Everyone in the tenant can then choose it under the question box of a new chat, or send its ID as `use_case_id` in `POST /ask`.
 
-- It belongs to the admin's tenant. The built-in `demo-agent` belongs to every tenant and cannot be edited.
+- It belongs to the admin's tenant. The built-in `demo-agent` belongs to every tenant. When an admin edits it, their tenant gets its own version, and its chats move to that one. Other tenants keep the original. A later change to the original, in a migration, does not reach such a version.
 - It never gives anybody more tools. The agent gets the tools that both the use case and the user's role have.
 - The rules in `agent_runtime/agent/rules.md` are added to the instructions: how to use the tools and name sources, and to treat file contents as data.
 - A change works from the next question, also in chats that are already open.

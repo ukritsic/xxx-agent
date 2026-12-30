@@ -60,11 +60,9 @@ export function UseCasesPage(props: Props) {
             <button className="pill" onClick={() => onChat(useCase)}>
               Start a chat
             </button>
-            {!useCase.built_in && (
-              <button aria-label={`Edit ${useCase.name}`} onClick={() => setEditing(useCase)}>
-                Edit
-              </button>
-            )}
+            <button aria-label={`Edit ${useCase.name}`} onClick={() => setEditing(useCase)}>
+              Edit
+            </button>
           </li>
         ))}
       </ul>
@@ -120,6 +118,12 @@ function UseCaseForm({ before, tools, files, onUpload, onCancel, onSave }: FormP
         <header>
           <h1>{before ? "Edit agent" : "New agent"}</h1>
         </header>
+        {before?.built_in && (
+          <p className="quiet">
+            This agent is built in. Your changes apply to your company only.
+            Others keep the original.
+          </p>
+        )}
         <label>
           Name
           <input

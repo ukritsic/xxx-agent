@@ -70,6 +70,23 @@ async def require_ready_files(
     return ids
 
 
+async def find_use_case(conn: asyncpg.Connection, tenant_id: str, use_case_id: UUID) -> UUID:
+    """The use case for a new chat: the tenant's own version, if it changed a built-in one."""
+    # The lock makes an admin's first change wait, so it also moves the chat that is starting.
+    found = await conn.fetchval(
+        "SELECT id FROM use_cases WHERE id = $1 AND (tenant_id IS NULL OR tenant_id = $2) "
+        "FOR KEY SHARE",
+        use_case_id,
+        tenant_id,
+    )
+    if found is None:
+        raise NotFound("Use case not found")
+    own = await conn.fetchval(
+        "SELECT id FROM use_cases WHERE replaces = $1 AND tenant_id = $2", use_case_id, tenant_id
+    )
+    return own or found
+
+
 async def create(
     conn: asyncpg.Connection,
     principal: Principal,
@@ -83,12 +100,7 @@ async def create(
     ids = await require_ready_files(conn, principal.tenant_id, file_ids)
 
     if conversation_id is None:
-        if not await conn.fetchval(
-            "SELECT 1 FROM use_cases WHERE id = $1 AND (tenant_id IS NULL OR tenant_id = $2)",
-            use_case_id,
-            principal.tenant_id,
-        ):
-            raise NotFound("Use case not found")
+        use_case_id = await find_use_case(conn, principal.tenant_id, use_case_id)
         conversation_id = uuid4()
         await conn.execute(
             "INSERT INTO conversations (id, tenant_id, user_id, use_case_id, title) "

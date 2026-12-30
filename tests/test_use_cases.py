@@ -40,10 +40,54 @@ async def test_the_built_in_use_case_belongs_to_every_tenant(client):
         assert built_in["id"] == str(DEFAULT_USE_CASE) and built_in["built_in"]
         assert built_in["name"] == "demo-agent"
         assert built_in["tools"] == sorted(ALL_TOOLS)
-    # So no admin can change it for the others.
-    body = LEAVE | {"tools": [SEARCH]}
-    changed = await client.put(f"/use-cases/{DEFAULT_USE_CASE}", json=body, headers=ADMIN)
-    assert changed.status_code == 404
+
+
+async def test_an_admin_changes_the_built_in_one_for_their_tenant_only(
+    client, running, model, resources
+):
+    file = await upload(client, "handbook.txt", HANDBOOK.encode())
+    other = (await add(client)).json()
+    model.script = [say("ok")] * 6
+    [original] = (await client.get("/use-cases", headers=BOB)).json()
+    chat = (await ask(client, "Hello"))[0]["data"]["conversation_id"]
+    bobs = (await ask_in(client, str(DEFAULT_USE_CASE), headers=BOB))[0]["data"]["conversation_id"]
+
+    url = f"/use-cases/{DEFAULT_USE_CASE}"
+    body = {"name": "demo-agent", "instructions": "You are ours.", "tools": [SEARCH]}
+    assert (await client.put(url, json=body, headers=ALICE)).status_code == 403
+    taken = await client.put(url, json=body | {"name": "Leave desk"}, headers=ADMIN)
+    assert taken.status_code == 409
+    changed = await client.put(url, json=body | {"file_ids": [file["id"]]}, headers=ADMIN)
+    ours = changed.json()
+    assert changed.status_code == 200 and not ours["built_in"]
+    assert (ours["tools"], ours["file_ids"]) == ([SEARCH], [file["id"]])
+
+    # It takes the place of the original, and stays first. The other tenant sees no difference.
+    assert (await client.get("/use-cases", headers=ALICE)).json() == [ours, other]
+    assert (await client.get("/use-cases", headers=BOB)).json() == [original]
+    [listed] = (await client.get("/conversations", headers=BOB)).json()
+    assert (listed["id"], listed["use_case_id"]) == (bobs, str(DEFAULT_USE_CASE))
+
+    # Old chats, new chats, and clients that still send the old ID all get the change.
+    await ask(client, "And now?", conversation_id=chat)
+    await ask(client, "Hello")
+    await ask_in(client, str(DEFAULT_USE_CASE))
+    assert all("handbook.txt" in request[-1]["content"] for request in model.requests[-3:])
+    rows = await resources.services.pool.fetch(
+        "SELECT context->>'system' AS system, tools FROM runs ORDER BY created_at DESC LIMIT 3"
+    )
+    assert all(r["system"].startswith("You are ours.\n\n") for r in rows)
+    assert all(r["tools"] == [SEARCH] for r in rows)
+    chats = (await client.get("/conversations", headers=ALICE)).json()
+    assert {c["use_case_id"] for c in chats} == {ours["id"]}
+
+    # The second change does not make another version, whichever ID it is sent to.
+    for target in (DEFAULT_USE_CASE, ours["id"]):
+        body["instructions"] = f"Sent to {target}"
+        again = await client.put(f"/use-cases/{target}", json=body, headers=ADMIN)
+        assert (again.json()["id"], again.json()["file_ids"]) == (ours["id"], [])
+        assert again.json()["instructions"] == body["instructions"]
+    assert len((await client.get("/use-cases", headers=ALICE)).json()) == 2
 
 
 async def test_only_an_admin_can_add_or_change_one(client):
