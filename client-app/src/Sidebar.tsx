@@ -4,6 +4,7 @@ import type { Conversation } from "./api";
 import { Icon } from "./Icons";
 import { Menu } from "./Menu";
 import { useStored } from "./stored";
+import { toolName } from "./tools";
 
 // Below this width the sidebar slides over the page. Same as in the CSS.
 const SMALL = "(max-width: 720px)";
@@ -11,7 +12,7 @@ const SMALL = "(max-width: 720px)";
 export type View = "chat" | "files" | "reports";
 
 type Props = {
-  user: { name: string; tenant: string };
+  user: { name: string; tenant: string; tools: string[] };
   chats?: Conversation[]; // missing until they are loaded
   chatId?: string;
   view: View;
@@ -125,6 +126,14 @@ export function Sidebar(props: Props) {
 
         <Menu className="account" label="Account" button={<span>{user.name}</span>}>
           <p className="quiet">{user.tenant}</p>
+          <p className="quiet group">Tools you can use</p>
+          <ul>
+            {user.tools.map((tool) => (
+              <li key={tool}>
+                <Icon name="check" /> {toolName(tool.split(":")[1])}
+              </li>
+            ))}
+          </ul>
           <button className="row" onClick={onSignOut}>
             Sign out
           </button>

@@ -1,3 +1,4 @@
+from dataclasses import replace
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
@@ -16,6 +17,11 @@ class AskRequest(BaseModel):
     file_ids: list[UUID] = Field(default=[], max_length=20, description="Files to add to the chat")
     conversation_id: UUID | None = Field(default=None, description="Omit to start a new chat")
     use_case: str = Field(default="file_assistant", description="Used when starting a new chat")
+    tools: list[str] | None = Field(
+        default=None,
+        description="Use only these tools for this question, such as files:run_python. "
+        "Omit for every tool the user has. It can take tools away, never add one.",
+    )
 
 
 @router.post("/ask", response_class=StreamingResponse)
@@ -30,6 +36,8 @@ async def ask(body: AskRequest, principal: PrincipalDep, resources: ResourcesDep
     # Without a file, the prompt has the model say what it is for and ask for one.
     if body.conversation_id is None and body.use_case not in resources.use_cases:
         raise HTTPException(422, "Unknown use case")
+    if body.tools is not None:
+        principal = replace(principal, tools=principal.tools & set(body.tools))
     pool = resources.services.pool
     async with pool.acquire() as conn, conn.transaction():
         run_id = await lifecycle.create(

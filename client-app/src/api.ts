@@ -8,7 +8,7 @@ export type FileInfo = {
   /** False for a colleague's file: it can be used, but not deleted. */
   mine: boolean;
 };
-export type Account = { tenant_id: string };
+export type Account = { tenant_id: string; tools: string[] };
 export type Conversation = { id: string; title: string; created_at: string };
 /** `location` is a place in the file, or the address of a web page, which has no `file_id`. */
 export type Citation = {
@@ -113,12 +113,14 @@ export function createApi(token: () => string | undefined) {
       question: string,
       fileIds: string[],
       conversationId: string | undefined,
+      tools: string[],
       signal: AbortSignal,
     ) => {
       const body = {
         question,
         file_ids: fileIds,
         conversation_id: conversationId,
+        tools,
       };
       return events(() => post("/ask", body, signal), signal);
     },

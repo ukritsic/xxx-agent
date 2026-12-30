@@ -87,7 +87,9 @@ docker compose up -d --force-recreate identity
 
 One assistant answers questions about documents and calculates from spreadsheets, only from files uploaded by the user or their colleagues in the same tenant. Without a file, it says what it is for and asks for one.
 
-There are files to try in `samples/`. Ask "What are the total sales for Bangkok?", then "Please save that" to see an approval. For the web, try "Search the web for laptop price". It returns made-up pages.
+The Tools menu under the question box chooses the tools for the next question. The web tools start switched off. The API takes the same choice as `tools` in `POST /ask`. It can only take away tools that the role has, never add one.
+
+There are files to try in `samples/`. Ask "What are the total sales for Bangkok?", then "Please save that" to see an approval. With the web tools switched on, try "Search the web for laptop price". They return made-up pages.
 
 The API is described at http://localhost:8000/docs. Keycloak's admin console is at http://localhost:8180 (user `admin`). If a port is taken, change it in `.env`.
 

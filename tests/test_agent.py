@@ -559,3 +559,20 @@ async def test_a_chat_can_start_without_a_file(client, running, model):
     model.script = [say("Please add a file")]
     assert (await ask(client, "Hello"))[-1]["data"]["answer"] == "Please add a file"
     assert model.requests[0][-1]["content"].startswith("<files>\n[]\n</files>")
+
+
+async def test_the_user_can_switch_tools_off_but_never_add_one(client, running, model, resources):
+    async def offered(chosen):
+        model.script = [use("search_document", query="x", file_ids=[]), say("Done")]
+        body = {"question": "?", "tools": chosen}
+        events = parse_sse((await client.post("/ask", json=body, headers=ALICE)).text)
+        run_id = events[0]["data"]["run_id"]
+        context = await resources.services.pool.fetchval(
+            "SELECT context FROM runs WHERE id = $1", run_id
+        )
+        return {tool["name"] for tool in context["tools"]}
+
+    assert await offered(["files:save_report", "files:made_up"]) == {"save_report"}
+    # The model asks for the tool anyway, and it does not run.
+    assert model.last_tool_result()["content"].startswith("UNKNOWN_TOOL")
+    assert await offered([]) == set()
