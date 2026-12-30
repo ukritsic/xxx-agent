@@ -146,6 +146,12 @@ The source panel reads the cited part again from the uploaded file each time (`G
 
 Uploaded files are in a bucket, as `<file_id>/original`, and all access goes through `FileStore` in `shared/storage.py`. It uses the S3 API, so development and production run the same code. In development the bucket is in [Garage](https://garagehq.deuxfleurs.fr), a small open-source store. It runs as one node without copies, so it is not for production.
 
+Files uploaded before Garage was added are in the old `files` volume. Copy them once:
+
+```bash
+docker compose run --rm --no-deps -T -v ai-engineer-practice_files:/old:ro worker python - < file-store/copy_from_volume.py
+```
+
 To use Google Cloud Storage instead, change the settings of the API, worker and tool server:
 
 | Setting | Garage | Google Cloud Storage |
