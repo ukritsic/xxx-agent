@@ -71,7 +71,7 @@ Open http://localhost:3000 and sign in with `DEMO_USER_PASSWORD` from `.env`:
 | `make given` | Only the given services | LiteLLM 4000, web search 8300, sandbox 8400, PostgreSQL 5432 |
 | `make stores` | Only PostgreSQL, Qdrant and the file store | PostgreSQL 5432, Qdrant 6333, file store 3900 |
 
-`make down` stops everything and keeps the data. `make clean` also deletes the data, after asking.
+`make down` stops everything and keeps files, chats and the search index. Users and settings added in Keycloak's admin console are lost, because Keycloak has no volume (see [Add a tenant or user](#add-a-tenant-or-user)). `make clean` also deletes the data, after asking.
 
 The extra ports come from `compose.dev.yaml`. A small forwarder (`dev-<service>`) opens each one, so the services stay on their closed networks and the sandbox still has no internet.
 
@@ -148,10 +148,16 @@ The source panel reads the cited part again from the uploaded file each time (`G
 
 Uploaded files are in a bucket, as `<file_id>/original`, and all access goes through `FileStore` in `shared/storage.py`. It uses the S3 API, so development and production run the same code. In development the bucket is in [Garage](https://garagehq.deuxfleurs.fr), a small open-source store. It runs as one node without copies, so it is not for production.
 
-Files uploaded before Garage was added are in the old `files` volume. Copy them once:
+Files uploaded before Garage was added are in the old `files` volume. Docker puts the project name, usually the folder name, in front of it. Find its full name:
 
 ```bash
-docker compose run --rm --no-deps -T -v ai-engineer-practice_files:/old:ro worker python - < file-store/copy_from_volume.py
+docker volume ls --filter name=files
+```
+
+Then, with the file store running, copy the files once, with that name in place of `<old volume>`. Check it first: if the name does not exist, Docker creates an empty volume, and nothing is copied, without an error.
+
+```bash
+docker compose run --rm --no-deps -T -v <old volume>:/old:ro worker python - < file-store/copy_from_volume.py
 ```
 
 To use Google Cloud Storage instead, change the settings of the API, worker and tool server:
