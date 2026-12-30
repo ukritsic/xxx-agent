@@ -1,8 +1,10 @@
 import asyncio
 import contextlib
+import io
 import json
 import time
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -10,6 +12,7 @@ from uuid import uuid4
 import asyncpg
 import httpx
 import jwt
+import openpyxl
 import pytest
 import uvicorn
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -76,6 +79,26 @@ Staff parking is on floor B2.
 
 พนักงานลาป่วยได้ไม่เกิน 30 วันต่อปี
 """
+
+SALES = [
+    (datetime(2026, 1, 5), "Bangkok", "Laptop", 3, 75000),
+    (datetime(2026, 1, 12), "Chiang Mai", "Laptop", 1, 25000),
+    (datetime(2026, 1, 20), "Bangkok", "Mouse", 10, 5000),
+    (datetime(2026, 2, 3), "Bangkok", "Laptop", 2, 50000),
+    ("Total", None, None, 16, 155000),
+]
+
+
+def sales_xlsx() -> bytes:
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.title = "Sales"
+    sheet.append(["Date", "Branch", "Product", "Units", "Amount (THB)"])
+    for row in SALES:
+        sheet.append(row)
+    out = io.BytesIO()
+    book.save(out)
+    return out.getvalue()
 
 
 def say(text: str) -> ModelReply:
