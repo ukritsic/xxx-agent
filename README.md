@@ -24,4 +24,5 @@ The tests start PostgreSQL, Qdrant, Garage and the real services. They use a scr
 | `given-services/` | Services the company already has: LiteLLM as the LLM gateway |
 | `client-app/` | Web app for customers |
 | `file-store/` | The store for uploaded files in development: Garage, with one key that writes and one that only reads |
+| `identity/` | OpenID provider setup: the demo users, and the login page in the web app's look |
 | `shared/` | What the Python services agree on: signed identity, search client, file storage, database setup |
