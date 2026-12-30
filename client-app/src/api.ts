@@ -21,6 +21,7 @@ export type Message = {
   citations: Citation[];
   run_id: string;
 };
+export type Report = { id: string; title: string; body: string; created_at: string };
 export type RunEvent = { id: number; type: string; data: any };
 
 export class ApiError extends Error {
@@ -71,7 +72,7 @@ export function createApi(token: () => string | undefined) {
           failures = 0;
           last = event.id;
           if (event.type === "run_started") runId = event.data.run_id;
-          ended = event.type === "done";
+          ended = event.type === "done" || event.type === "approval_required";
           yield event;
         }
       } catch (error) {
@@ -97,6 +98,7 @@ export function createApi(token: () => string | undefined) {
       }),
     deleteChat: (id: string) => request(`/conversations/${id}`, { method: "DELETE" }),
     messages: (id: string) => get<Message[]>(`/conversations/${id}/messages`),
+    reports: () => get<Report[]>("/reports"),
     async upload(file: File): Promise<FileInfo> {
       const body = new FormData();
       body.append("file", file);
@@ -104,6 +106,8 @@ export function createApi(token: () => string | undefined) {
     },
     deleteFile: (id: string) => request(`/files/${id}`, { method: "DELETE" }),
     cancel: (runId: string) => post(`/runs/${runId}/cancel`),
+    decide: (runId: string, approvalId: string, approved: boolean) =>
+      post(`/runs/${runId}/approvals/${approvalId}`, { approved }),
     ask: (
       question: string,
       fileIds: string[],

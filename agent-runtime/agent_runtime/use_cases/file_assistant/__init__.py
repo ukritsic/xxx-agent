@@ -6,5 +6,6 @@ USE_CASE = UseCase(
     tools=(
         ToolRef("files", "search_document", needs_approval=False),
         ToolRef("files", "run_python", needs_approval=False, timeout_s=90),
+        ToolRef("files", "save_report", needs_approval=True),
     ),
 )

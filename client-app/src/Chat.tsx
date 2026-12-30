@@ -12,11 +12,12 @@ type Props = {
   tenant: string;
   choice: FileChoice;
   onStarted: (conversationId: string) => void;
+  onFinished: () => void;
 };
 
 
 export function Chat(props: Props) {
-  const { api, conversationId, tenant, choice, onStarted } = props;
+  const { api, conversationId, tenant, choice, onStarted, onFinished } = props;
   const [turns, setTurns] = useState<Turn[]>([]);
   const [question, setQuestion] = useState("");
   const [error, setError] = useState("");
@@ -32,6 +33,7 @@ export function Chat(props: Props) {
     for await (const event of events) {
       if (event.type === "run_started") onStarted(event.data.conversation_id);
       replaceLast((turn) => applyEvent(turn, event));
+      if (event.type === "done") onFinished();
     }
   }
 
@@ -77,6 +79,25 @@ export function Chat(props: Props) {
     }
   }
 
+  async function decide(approvalId: string, approved: boolean) {
+    setError("");
+    try {
+      await api.decide(current.runId!, approvalId, approved);
+      const decided = current.items.map((item) =>
+        item.kind === "approval" && item.id === approvalId
+          ? { ...item, state: "decided" as const }
+          : item,
+      );
+      const waiting = decided.some((item) => item.kind === "approval" && item.state === "pending");
+      replaceLast((turn) => ({ ...turn, items: decided, state: waiting ? "waiting" : "running" }));
+      if (!waiting) {
+        await consume(api.follow(current.runId!, current.lastEvent, abort.current!.signal));
+      }
+    } catch (problem) {
+      report(problem);
+    }
+  }
+
   const stoppable = busy && current.runId;
   return (
     <div className="desk">
@@ -87,7 +108,7 @@ export function Chat(props: Props) {
               <h2 className="question">{turn.question}</h2>
               <div aria-live="polite">
                 {turn.items.map((item, i) => (
-                  <TurnItem key={i} item={item} />
+                  <TurnItem key={i} item={item} onDecide={decide} />
                 ))}
               </div>
               {turn.state === "running" && <p className="working">Working…</p>}
@@ -114,28 +135,54 @@ export function Chat(props: Props) {
           onText={setQuestion}
           busy={busy}
           onSend={send}
-          onStop={stoppable ? () => api.cancel(current.runId!).catch(report) : undefined}
+          onStop={stoppable ? () => api.cancel(current.runId!).then(resume, report) : undefined}
         />
       </main>
     </div>
   );
+
+  /** A waiting run has no open stream, so read the final event after stopping it. */
+  function resume() {
+    if (current.state === "waiting") {
+      consume(api.follow(current.runId!, current.lastEvent, abort.current!.signal)).catch(report);
+    }
+  }
 }
 
-function TurnItem({ item }: { item: Item }) {
+type ItemProps = { item: Item; onDecide: (id: string, approved: boolean) => void };
+
+function TurnItem({ item, onDecide }: ItemProps) {
   if (item.kind === "text") return <Markdown text={item.text} />;
-  const state = { running: "running…", ok: "", error: "failed" }[item.state];
-  const line = (
-    <>
-      {toolName(item.name)} {state}
-    </>
-  );
-  if (!item.note) return <p className="tool">{line}</p>;
+  if (item.kind === "tool") {
+    const state = { running: "running…", ok: "", error: "failed" }[item.state];
+    const line = (
+      <>
+        {toolName(item.name)} {state}
+      </>
+    );
+    if (!item.note) return <p className="tool">{line}</p>;
+    return (
+      <details className="tool">
+        <summary>
+          {line} <Icon name="chevron" />
+        </summary>
+        {item.note}
+      </details>
+    );
+  }
+  if (item.state === "decided") return null;
   return (
-    <details className="tool">
-      <summary>
-        {line} <Icon name="chevron" />
-      </summary>
-      {item.note}
-    </details>
+    <div className="approval">
+      <strong>{toolName(item.tool)}: is this OK?</strong>
+      {Object.entries(item.input).map(([name, value]) => (
+        <p key={name}>
+          <span>{name}</span> {typeof value === "string" ? value : JSON.stringify(value)}
+        </p>
+      ))}
+      <button className="primary" onClick={() => onDecide(item.id, true)}>Approve</button>
+      <button onClick={() => onDecide(item.id, false)}>
+        Reject
+      </button>
+    </div>
   );
 }

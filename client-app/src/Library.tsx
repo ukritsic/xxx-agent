@@ -1,9 +1,10 @@
-// The Files page.
+// The Files and Reports pages.
 
 import { useRef } from "react";
-import type { FileInfo } from "./api";
+import type { FileInfo, Report } from "./api";
 import { ACCEPTED } from "./Composer";
 import { Icon } from "./Icons";
+import { Markdown } from "./Markdown";
 
 type FilesProps = {
   files: FileInfo[];
@@ -61,6 +62,28 @@ export function FilesPage({ files, onUpload, onAsk, onDelete }: FilesProps) {
           </li>
         ))}
       </ul>
+    </main>
+  );
+}
+
+export function ReportsPage({ reports }: { reports: Report[] }) {
+  return (
+    <main className="page">
+      <header>
+        <h1>Reports</h1>
+      </header>
+      {reports.length === 0 && (
+        <p className="quiet">None yet. In a chat, ask the agent to save its answer.</p>
+      )}
+      {reports.map((report) => (
+        <details key={report.id} className="report">
+          <summary>
+            {report.title}
+            <span className="quiet">{new Date(report.created_at).toLocaleString()}</span>
+          </summary>
+          <Markdown text={report.body} />
+        </details>
+      ))}
     </main>
   );
 }

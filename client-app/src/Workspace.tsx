@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "react-oidc-context";
-import { type Account, type Conversation, createApi, type FileInfo } from "./api";
+import { type Account, type Conversation, createApi, type FileInfo, type Report } from "./api";
 import { Chat } from "./Chat";
 import { ConfirmDelete } from "./ConfirmDelete";
-import { FilesPage } from "./Library";
+import { FilesPage, ReportsPage } from "./Library";
 import { Sidebar, type View } from "./Sidebar";
 
 const PENDING = ["queued", "processing"];
@@ -21,6 +21,7 @@ export function Workspace() {
   const [files, setFiles] = useState<FileInfo[]>([]);
   const [picked, setPicked] = useState<string[]>([]);
   const [chats, setChats] = useState<Conversation[]>();
+  const [reports, setReports] = useState<Report[]>([]);
   const [chat, setChat] = useState<{ key: number; id?: string }>({ key: 0 });
   const [view, setView] = useState<View>("chat");
   const [deleting, setDeleting] = useState<Deleting>();
@@ -30,12 +31,14 @@ export function Workspace() {
     setError(problem instanceof Error ? problem.message : "Something went wrong");
   const loadFiles = useCallback(() => api.files().then(setFiles).catch(fail), [api]);
   const loadChats = useCallback(() => api.conversations().then(setChats).catch(fail), [api]);
+  const loadReports = useCallback(() => api.reports().then(setReports).catch(fail), [api]);
 
   useEffect(() => {
     api.me().then(setAccount).catch(fail);
     loadFiles();
     loadChats();
-  }, [loadFiles, loadChats]);
+    loadReports();
+  }, [loadFiles, loadChats, loadReports]);
 
   useEffect(() => {
     if (!files.some((file) => PENDING.includes(file.status))) return;
@@ -128,6 +131,7 @@ export function Workspace() {
               setChat(({ key }) => ({ key, id }));
               loadChats();
             }}
+            onFinished={loadReports}
           />
         </div>
         {view === "files" && (
@@ -138,6 +142,7 @@ export function Workspace() {
             onDelete={(file) => setDeleting({ file })}
           />
         )}
+        {view === "reports" && <ReportsPage reports={reports} />}
       </div>
       {deleting && (
         <ConfirmDelete
@@ -150,7 +155,7 @@ export function Workspace() {
           }}
         >
           {"chat" in deleting
-            ? `“${deleting.chat.title}” and its messages will be deleted. Your files are kept. This cannot be undone.`
+            ? `“${deleting.chat.title}” and its messages will be deleted. Your files and saved reports are kept. This cannot be undone.`
             : `“${deleting.file.name}” will be deleted, and chats can no longer use it. This cannot be undone.`}
         </ConfirmDelete>
       )}

@@ -99,6 +99,11 @@ button.pill:hover { background: var(--active); }
 .tool:not([open]) .icon { transform: rotate(-90deg); }
 .sources { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
 .sources li { max-width: 100%; }
+.approval { margin: 16px 0; padding: 18px 20px; border-radius: 18px; background: var(--soft); overflow-wrap: anywhere; }
+.approval strong { font-weight: 500; }
+.approval p { max-height: 200px; margin: 10px 0; overflow-y: auto; white-space: pre-wrap; }
+.approval p span { color: var(--quiet); }
+.approval button { margin-top: 6px; padding: 8px 18px; }
 
 .answer { font-size: 16px; line-height: 1.6; overflow-wrap: anywhere; }
 .answer > * + * { margin-top: 12px; }
@@ -137,6 +142,9 @@ button.pill:hover { background: var(--active); }
 .list li p { margin-top: 2px; font-size: 13px; }
 .list li button:not(.pill) { color: var(--quiet); font-size: 13px; }
 .list li button:not(.pill):hover { color: var(--text); text-decoration: underline; }
+.report { margin-bottom: 8px; padding: 14px 18px; border-radius: 16px; background: var(--paper); }
+.report summary { display: flex; justify-content: space-between; gap: 16px; }
+.report .answer { margin-top: 14px; }
 
 .confirm { width: min(380px, 100% - 32px); padding: 0; border: 0; border-radius: 18px; background: var(--page); color: var(--text); box-shadow: 0 0 0 1px var(--line), 0 16px 48px #0b141040; }
 .confirm::backdrop { background: #0b141066; }
