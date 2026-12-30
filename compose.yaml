@@ -132,7 +132,7 @@ services:
       <<: *healthcheck
       test: python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8100/healthz')"
 
-  # ---- Given services: what the company already has ----
+  # ---- Given services: local stand-ins for what the company already has ----
 
   # LLM gateway: every chat and embedding call. The only service with provider keys.
   # Its models are set in given-services/llm_gateway/config.yaml, and their keys in .env there.
@@ -150,6 +150,34 @@ services:
     healthcheck:
       <<: *healthcheck
       test: python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:4000/health/liveliness')"
+
+  web-search:
+    build: { context: ., dockerfile: given-services/Dockerfile, target: web-search }
+    image: file-agent/web-search
+    restart: unless-stopped
+    environment:
+      WEB_FAILURE_RATE: ${WEB_FAILURE_RATE:-0}
+    networks: [web]
+    healthcheck:
+      <<: *healthcheck
+      test: python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8300/healthz')"
+
+  # Runs code written by the model: no internet, no secrets, nothing to write to but /tmp.
+  sandbox:
+    build: { context: ., dockerfile: given-services/Dockerfile, target: sandbox }
+    image: file-agent/sandbox
+    restart: unless-stopped
+    networks: [sandbox]
+    read_only: true
+    tmpfs: ["/tmp:size=1g"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 2g
+    pids_limit: 200
+    cpus: 2
+    healthcheck:
+      <<: *healthcheck
+      test: python -c "import urllib.request as u; u.urlopen('http://127.0.0.1:8400/healthz')"
 
   # ---- Stores ----
 
@@ -205,6 +233,8 @@ networks:
   runtime-data: { internal: true }
   file-data: { internal: true }
   search-data: { internal: true }
+  sandbox: { internal: true }
+  web: { internal: true }
 
 volumes:
   file-store:

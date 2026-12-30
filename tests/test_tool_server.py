@@ -76,6 +76,8 @@ def test_services_do_not_import_each_other():
         "agent_runtime": "agent-runtime",
         "search_service": "search-service",
         "tool_server": "tool-server",
+        "web_search": "given-services",
+        "sandbox": "given-services",
         "shared": "shared",
     }
     for own, folder in packages.items():

@@ -16,7 +16,7 @@ agent-runtime api ──> runtime-db <── agent-runtime worker
                                                ▼
                                             Qdrant
 
-* given service
+* given service, with a local stand-in
 ```
 
 | Folder | What it is |
@@ -24,7 +24,7 @@ agent-runtime api ──> runtime-db <── agent-runtime worker
 | `agent-runtime/` | The API, and the worker that runs the agent loop and reads uploaded files |
 | `tool-server/` | MCP server with the agent's tools |
 | `search-service/` | The only service that can reach Qdrant. `POST /search` runs hybrid search |
-| `given-services/` | Services the company already has: LiteLLM as the LLM gateway |
+| `given-services/` | Services the company already has: LiteLLM as the LLM gateway, and local stand-ins for web search and the sandbox |
 | `client-app/` | Web app for customers |
 | `file-store/` | The store for uploaded files in development: Garage, with one key that writes and one that only reads |
 | `identity/` | OpenID provider setup: the demo users, and the login page in the web app's look |
@@ -203,4 +203,5 @@ To add a tool to our own tool server instead, write it in `tool-server/tool_serv
 - Monthly spending caps. Each run has step, time and cost limits.
 - Row-level security. Every query filters by tenant, and by user where data is private, in code.
 - Separate keys for each service. All internal calls are signed with one shared secret.
+- A sandbox that keeps tenants apart. The stand-in has no internet and no secrets, but all its sandboxes share one container. The real service gives each its own.
 - Sub-agents and long-term memory.

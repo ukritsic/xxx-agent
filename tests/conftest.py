@@ -24,6 +24,7 @@ from agent_runtime.main import create_app
 from agent_runtime.models.base import ModelReply
 from agent_runtime.services import open_resources
 from agent_runtime.worker import Worker
+from sandbox.main import create_app as create_sandbox
 from search_service.config import Settings as SearchSettings
 from search_service.main import create_app as create_search_service
 from tests import demo_model, fake_models
@@ -155,6 +156,12 @@ async def jwks_url():
 @pytest.fixture(scope="session")
 async def litellm_url():
     async with serve(fake_models.create_app()) as url:
+        yield url
+
+
+@pytest.fixture(scope="session")
+async def sandbox_url():
+    async with serve(create_sandbox()) as url:
         yield url
 
 
