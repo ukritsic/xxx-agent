@@ -1,0 +1,28 @@
+server {
+    listen 8080;
+    root /usr/share/nginx/html;
+    client_max_body_size 51m;
+
+    add_header Content-Security-Policy "default-src 'self'; connect-src 'self' ${IDENTITY_URL}; frame-ancestors 'none'" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+
+    # Same origin as the page, so the API needs no CORS rules.
+    location /api/ {
+        proxy_pass http://api:8000/;
+        proxy_http_version 1.1;
+        proxy_buffering off;
+        proxy_read_timeout 60s;
+    }
+
+    location = /config.json {
+        default_type application/json;
+        return 200 '{"authority": "${IDENTITY_URL}/realms/file-agent", "client_id": "client-app"}';
+    }
+
+    location / {
+        # Ask every time if there is a newer version. Without this, browsers keep the old app.
+        expires -1;
+        try_files $uri /index.html;
+    }
+}
