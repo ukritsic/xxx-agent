@@ -58,7 +58,7 @@ class Ingestion:
             # Only the layout is kept. The cells stay in the file, and the sandbox reads them.
             describe = describe_excel if file["kind"] == "excel" else describe_csv
             name = sandbox_name(file["id"], file["name"])
-            return ["run_python"], await asyncio.to_thread(describe, path, name)
+            return ["run_python", "show_rows"], await asyncio.to_thread(describe, path, name)
         if file["kind"] == "pdf":
             chunks, details = await asyncio.to_thread(parse_pdf, path, self._max_pages)
         else:

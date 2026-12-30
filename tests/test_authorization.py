@@ -115,6 +115,8 @@ async def test_files_are_shared_within_a_tenant(client, running, model):
     [listed] = (await client.get("/files", headers=CAROL)).json()
     assert (listed["id"], listed["mine"]) == (file["id"], False)
     assert (await client.get(url, headers=CAROL)).json() == listed
+    source = await client.get(f"{url}/source?location=lines 3-4", headers=CAROL)
+    assert "15 days" in source.json()["lines"][1]
 
     model.script = [
         use("search_document", query="annual leave", file_ids=[file["id"]]),

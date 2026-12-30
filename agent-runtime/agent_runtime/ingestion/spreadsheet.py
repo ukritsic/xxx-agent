@@ -9,6 +9,7 @@ import io
 import zipfile
 from collections.abc import Iterable
 from datetime import date, datetime, time
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -17,14 +18,19 @@ import openpyxl
 from agent_runtime.ingestion.errors import IngestError
 from agent_runtime.ingestion.text import decode
 from shared.tables import (
+    SHOWN_COLUMNS,
     blank,
     dialect,
     is_summary,
     number,
+    open_rows,
     pandas_names,
+    same_width,
+    shown,
 )
 
 MAX_UNPACKED_BYTES = 500 * 1024 * 1024
+PREVIEW_ROWS = 50
 
 
 def describe_excel(path: Path, name: str) -> dict:
@@ -55,6 +61,19 @@ def describe_csv(path: Path, name: str) -> dict:
     read = f"pd.read_csv({name!r}, encoding={encoding!r}, sep={form.delimiter!r}, "
     layout = _describe(rows, read + "skip_blank_lines=False, ")
     return _checked([{"sheet": None} | layout] if layout else [])
+
+
+def read_rows(path: Path, kind: str, sheet: str | None, header_row: int) -> list[list[str]]:
+    """The header and the first rows as text, to show to a person. Empty rows are left out."""
+    with open_rows(path, kind == "csv", sheet) as all_rows:
+        return _preview(all_rows, header_row)
+
+
+def _preview(all_rows: Iterable[Iterable[Any]], header_row: int) -> list[list[str]]:
+    from_header = islice(all_rows, header_row - 1, None)
+    cells = ([shown(v) for v in islice(row, SHOWN_COLUMNS)] for row in from_header)
+    rows = list(islice((row for row in cells if any(row)), PREVIEW_ROWS + 1))
+    return same_width(rows)
 
 
 def _checked(sheets: list[dict]) -> dict:

@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { Api, Citation, RunEvent } from "./api";
 import { Composer, type FileChoice } from "./Composer";
+import { Divider } from "./Divider";
 import { Icon } from "./Icons";
 import { Markdown } from "./Markdown";
+import { SourcePanel } from "./SourcePanel";
 import { toolName } from "./tools";
-import { applyEvent, type Item, newTurn, type Turn, turnsFrom } from "./turn";
+import { answerOf, applyEvent, type Item, newTurn, type Turn, turnsFrom } from "./turn";
 
 type Props = {
   api: Api;
@@ -18,6 +20,10 @@ type Props = {
 
 // Off until the user switches them on: answers come from the files.
 const WEB_TOOLS = ["files:web_search", "files:web_fetch"];
+// Below this width the source covers the chat, so it only opens when asked. Same as in the CSS.
+const SIDE_BY_SIDE = "(min-width: 1101px)";
+
+type Chosen = { turn: number; citation: Citation };
 
 export function Chat(props: Props) {
   const { api, conversationId, tools, tenant, choice, onStarted, onFinished } = props;
@@ -27,6 +33,10 @@ export function Chat(props: Props) {
   const [error, setError] = useState("");
   const abort = useRef<AbortController>(null);
   const end = useRef<HTMLDivElement>(null);
+  // The source on show. Undefined follows the latest answer, null means the user closed it.
+  const [chosen, setChosen] = useState<Chosen | null>();
+  const opener = useRef<HTMLElement>(null);
+  const shown = chosen === undefined ? latestSource(turns) : chosen;
   const current = turns[turns.length - 1];
   const busy = current !== undefined && current.state !== "done";
 
@@ -71,6 +81,7 @@ export function Chat(props: Props) {
     const text = question.trim();
     setError("");
     setQuestion("");
+    if (chosen) setChosen(undefined);
     setTurns((all) => [...all, newTurn(text)]);
     try {
       const chosen = tools.filter((tool) => !toolsOff.includes(tool));
@@ -105,7 +116,7 @@ export function Chat(props: Props) {
 
   const stoppable = busy && current.runId;
   return (
-    <div className="desk">
+    <div className={shown ? "desk with-source" : "desk"}>
       <main className={turns.length || conversationId ? "chat" : "chat new"}>
         <div className="turns">
           {turns.map((turn, index) => (
@@ -121,7 +132,14 @@ export function Chat(props: Props) {
                 <ul className="sources" aria-label="Sources">
                   {turn.citations.map((citation) => (
                     <li key={citation.label}>
-                      <SourcePill citation={citation} />
+                      <SourceButton
+                        citation={citation}
+                        open={shown?.turn === index && shown.citation.label === citation.label}
+                        onOpen={(button) => {
+                          opener.current = button;
+                          setChosen({ turn: index, citation });
+                        }}
+                      />
                     </li>
                   ))}
                 </ul>
@@ -150,6 +168,20 @@ export function Chat(props: Props) {
           onStop={stoppable ? () => api.cancel(current.runId!).then(resume, report) : undefined}
         />
       </main>
+      {shown && <Divider />}
+      {shown && (
+        <SourcePanel
+          key={`${shown.turn} ${shown.citation.label}`}
+          api={api}
+          citation={shown.citation}
+          answer={answerOf(turns[shown.turn])}
+          focus={Boolean(chosen)}
+          onClose={() => {
+            setChosen(null);
+            opener.current?.focus();
+          }}
+        />
+      )}
     </div>
   );
 
@@ -161,8 +193,31 @@ export function Chat(props: Props) {
   }
 }
 
-function SourcePill({ citation }: { citation: Citation }) {
-  const { label, location } = citation;
+/** While a new answer is being written, the source of the one before it stays. */
+function latestSource(turns: Turn[]): Chosen | undefined {
+  if (!window.matchMedia(SIDE_BY_SIDE).matches) return undefined;
+  const turn = turns.findLastIndex((t) => t.state === "done");
+  const files = turns[turn]?.citations.filter((c) => c.file_id) ?? [];
+  // Rows picked out for the user come before a source that is only mentioned.
+  const citation = files.find((c) => c.filters?.length) ?? files[0];
+  return citation && { turn, citation };
+}
+
+type SourceProps = {
+  citation: Citation;
+  open: boolean;
+  onOpen: (button: HTMLElement) => void;
+};
+
+function SourceButton({ citation, open, onOpen }: SourceProps) {
+  const { label, file_id, location } = citation;
+  if (file_id) {
+    return (
+      <button className="pill" aria-pressed={open} onClick={(e) => onOpen(e.currentTarget)}>
+        <span>{label}</span> <Icon name="arrow" />
+      </button>
+    );
+  }
   if (!/^https?:\/\//i.test(location)) return <span className="pill">{label}</span>;
   return (
     <a className="pill" href={location} target="_blank" rel="noopener noreferrer">

@@ -1,4 +1,5 @@
 import io
+from datetime import datetime
 
 import openpyxl
 import pandas as pd
@@ -9,6 +10,7 @@ from agent_runtime.ingestion.errors import IngestError
 from agent_runtime.ingestion.spreadsheet import describe_csv, describe_excel
 from agent_runtime.ingestion.text import CHUNK_CHARS, parse_pdf, parse_text
 from search_service.tokenizer import tokenize
+from shared.tables import RowFilter, find_rows
 from tests.conftest import sales_xlsx
 
 
@@ -133,3 +135,46 @@ def test_formula_without_a_saved_result_is_refused(tmp_path):
     path = workbook(tmp_path, ["a", "b"], [1, "=A2*2"])
     with pytest.raises(IngestError, match="B2.*formula"):
         describe_excel(path, "original")
+
+
+@pytest.mark.parametrize(
+    ("column", "op", "values", "ids"),
+    [
+        ("Decision", "is", ["rejected"], "2 4"),
+        ("Decision", "is", ["Approved", "Pending"], "1 3"),
+        ("Decision", "is not", ["Approved"], "2 4"),
+        ("Decision", "contains", ["ject"], "2 4"),
+        ("Note", "is", [""], "1 2 4"),
+        ("Note", "is not", [""], "3"),
+        ("Days", "is", ["6"], "1 4"),
+        ("Days", "more than", [2], "1 3 4"),
+        ("Days", "less than", ["1,000"], "1 2 3 4"),
+        ("First day", "is", ["2026-01-05"], "1"),
+        ("First day", "contains", ["2026-02"], "2 3"),
+        ("First day", "at most", ["2026-01"], "1"),
+        ("First day", "more than", ["2026-02"], "4"),
+        ("Decision", "more than", [2], ""),  # text has no order here
+    ],
+)
+@pytest.mark.parametrize("is_csv", [False, True])
+def test_rows_are_filtered_by_what_the_cells_mean(tmp_path, column, op, values, ids, is_csv):
+    rows = [
+        ["Leave"],
+        ["ID", "First day", "Days", "Decision", "Note"],
+        ["1", datetime(2026, 1, 5), 6, "Approved", None],
+        ["2", datetime(2026, 2, 3), 2, "Rejected", " "],
+        ["3", datetime(2026, 2, 28), 4, "approved ", "late"],
+        ["4", datetime(2026, 3, 1), 6, "Rejected", None],
+        ["Total", None, 18, None, None],
+    ]
+    if is_csv:
+        text = "\n".join(
+            ",".join("" if c is None else str(c).replace(" 00:00:00", "") for c in r) for r in rows
+        )
+        path = write(tmp_path, text.encode())
+    else:
+        path = workbook(tmp_path, *rows)
+    wanted = [RowFilter(column=column, op=op, values=values)]
+    found = find_rows(path, is_csv, None if is_csv else "Sheet", 2, wanted, 10)
+    assert (" ".join(row[0] for row in found.rows), found.total) == (ids, 4)
+    assert found.matching == len(found.rows)
