@@ -69,8 +69,7 @@ class Worker:
             log.exception("job %s failed (attempt %s)", lease.id, lease.attempts)
             await lease.release(delay_s=RETRY_BASE_S**lease.attempts)
         finally:
-            await _stop(work)
-            await _stop(heartbeat)
+            await _stop(work, heartbeat)
 
     async def _handle(self, lease: Lease) -> None:
         if lease.attempts > self._settings.job_max_attempts:
@@ -113,10 +112,13 @@ class Worker:
         await lifecycle.expire_approvals(self._pool)
 
 
-async def _stop(task: asyncio.Task) -> None:
-    task.cancel()
-    with contextlib.suppress(asyncio.CancelledError, Exception):
-        await task
+async def _stop(*tasks: asyncio.Task) -> None:
+    """Cancel the tasks and wait for them. Unlike `await task` in a suppress, this does not hide
+    a shutdown that arrives in the meantime.
+    """
+    for task in tasks:
+        task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
 
 
 async def main() -> None:

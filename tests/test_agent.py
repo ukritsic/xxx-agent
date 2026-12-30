@@ -443,6 +443,27 @@ async def test_clean_shutdown_hands_the_run_over_at_once(client, resources, work
     assert (await stream)[-1]["data"]["answer"] == "Done"
 
 
+async def test_a_shutdown_while_a_job_ends_is_not_lost(client, worker, monkeypatch):
+    await upload(client, "handbook.txt", HANDBOOK.encode(), wait=False)
+    ending = asyncio.Event()
+
+    async def slow_to_stop(_):
+        try:
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            ending.set()
+            await asyncio.sleep(0.1)
+            raise
+
+    monkeypatch.setattr(worker, "_heartbeat", slow_to_stop)
+    task = asyncio.create_task(worker.run_forever())
+    await ending.wait()
+    task.cancel()
+    stopped, _ = await asyncio.wait({task}, timeout=2)
+    task.cancel()
+    assert stopped
+
+
 async def test_a_job_that_keeps_crashing_ends_with_an_error(client, resources, worker, model):
     file = await ingest_now(client, resources, worker)
     stream = await start_without_worker(client, resources, file["id"])
